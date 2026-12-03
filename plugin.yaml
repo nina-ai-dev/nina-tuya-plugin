@@ -5,7 +5,7 @@
 name: tuya
 kind: endpoints                 # no Metis domain of its own: its readings are lines in her world, its tool her tasks'
 version: 0.1.0
-line: "your Tuya sensors: temperature, humidity and battery, from Tuya's cloud (your own cloud project)"
+line: "your Tuya sensors: temperature, humidity and battery, from your Smart Life account (its user code and a QR code)"
 process:                        # its own process (cmd/nina-tuya), started by Nina from her plugin store: its release
   exec: nina-tuya               # carries nina-tuya-<os>-<arch>
   mcp: true                     # tuya_sensors for her tasks

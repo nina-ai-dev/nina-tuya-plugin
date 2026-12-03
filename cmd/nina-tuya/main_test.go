@@ -10,23 +10,61 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nina-ai-dev/nina-tuya-plugin/tuya"
 )
 
-// tuyaCloud: Tuya's cloud with one sensor, signatures not checked here (the tuya package's test does).
-func tuyaCloud() *httptest.Server {
+// smartLife is Tuya's sharing API with one account (user code UC1) and one TH sensor; the sign-in is confirmed once
+// scanned is true. Its requests are opened and checked with the tuya package's own crypto (tested against Tuya's SDK).
+func smartLife(scanned *atomic.Bool) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/v1.0/token" && r.Header.Get("client_id") == "id1":
-			fmt.Fprint(w, `{"success":true,"result":{"access_token":"tok","expire_time":7200}}`)
-		case r.URL.Path == "/v1.0/token":
+		if strings.HasPrefix(r.URL.Path, "/v1.0/m/life/home-assistant/qrcode/tokens") {
+			switch {
+			case r.Method == "POST" && r.URL.Query().Get("usercode") == "UC1":
+				fmt.Fprint(w, `{"success":true,"result":{"qrcode":"qr123"}}`)
+			case r.Method == "POST":
+				fmt.Fprint(w, `{"success":false,"code":1004,"msg":"user code invalid"}`)
+			case !scanned.Load():
+				fmt.Fprint(w, `{"success":false,"code":1,"msg":"not scanned"}`)
+			default:
+				fmt.Fprintf(w, `{"success":true,"t":%d,"result":{"access_token":"a1","refresh_token":"r1","expire_time":7200,
+				  "uid":"u1","endpoint":%q,"terminal_id":"t1","username":"ana@example.com"}}`, time.Now().UnixMilli(), "http://"+r.Host)
+			}
+			return
+		}
+		secret, hk := tuya.RequestSecret(r.Header.Get("X-requestId"), "r1")
+		h := map[string]string{}
+		for _, k := range []string{"X-appKey", "X-requestId", "X-sid", "X-time", "X-token"} {
+			h[k] = r.Header.Get(k)
+		}
+		if r.Header.Get("X-sign") != tuya.SignRequest(hk, h, r.URL.Query().Get("encdata"), "") || h["X-token"] != "a1" {
 			fmt.Fprint(w, `{"success":false,"code":1004,"msg":"sign invalid"}`)
-		case r.URL.Path == "/v1.0/devices/bfa75f76ed436d0166bjen":
-			fmt.Fprint(w, `{"success":true,"result":{"name":"TH sensor","online":true,"update_time":1796330000,
-			  "status":[{"code":"va_temperature","value":214},{"code":"va_humidity","value":48},{"code":"battery_state","value":"high"}]}}`)
+			return
+		}
+		var params map[string]any
+		if e := r.URL.Query().Get("encdata"); e != "" {
+			p, _ := tuya.Decrypt(e, secret)
+			json.Unmarshal(p, &params)
+		}
+		answer := func(v string) {
+			enc, _ := tuya.Encrypt([]byte(v), secret)
+			fmt.Fprintf(w, `{"success":true,"t":%d,"result":%q}`, time.Now().UnixMilli(), enc)
+		}
+		switch {
+		case r.URL.Path == "/v1.0/m/life/users/homes":
+			answer(`[{"ownerId":"h1","name":"Home"}]`)
+		case r.URL.Path == "/v1.0/m/life/ha/home/devices" && params["homeId"] == "h1":
+			answer(`[{"id":"bfa75f76ed436d0166bjen","name":"TH sensor","category":"wsdcg","online":true},{"id":"bfae7cdac7f189f072g2jp","name":"Light","category":"dj","online":true}]`)
+		case r.URL.Path == "/v1.0/m/life/ha/devices/detail" && params["devIds"] == "bfa75f76ed436d0166bjen":
+			answer(`[{"id":"bfa75f76ed436d0166bjen","name":"TH sensor","online":true,"update_time":` + fmt.Sprint(time.Now().Unix()) + `,
+			  "status":[{"code":"va_temperature","value":214},{"code":"va_humidity","value":48},{"code":"battery_state","value":"high"}]}]`)
+		case r.URL.Path == "/v1.0/m/life/ha/devices/detail":
+			answer(`[]`)
 		case strings.HasSuffix(r.URL.Path, "/specifications"):
-			fmt.Fprint(w, `{"success":true,"result":{"status":[{"code":"va_temperature","values":"{\"scale\":1}"}]}}`)
+			answer(`{"functions":[],"status":[{"code":"va_temperature","values":"{\"scale\":1}"}]}`)
 		default:
 			fmt.Fprint(w, `{"success":false,"code":1106,"msg":"permission deny"}`)
 		}
@@ -46,8 +84,8 @@ func (pn *panel) server(t *testing.T) *httptest.Server {
 		var a struct{ Action, Arg string }
 		json.NewDecoder(r.Body).Decode(&a)
 		var arg struct {
-			Token, Key, Line, Kind string
-			Data                   map[string]any
+			Token, Key, Line string
+			Data             map[string]any
 		}
 		json.Unmarshal([]byte(a.Arg), &arg)
 		if arg.Token != "tok" {
@@ -73,18 +111,29 @@ func (pn *panel) last() map[string]any {
 	return pn.states[len(pn.states)-1]
 }
 
-// Her settings card sets the project, adds a sensor by its ID and her world gets its line; its state never carries
-// the secret, and tuya.json is the process's alone. CONTROLS: a wrong secret is not saved; an ID that is not a Tuya
-// device ID, and one the project does not have, are not added.
-func TestHerCardAddsASensorByItsID(t *testing.T) {
-	cloud := tuyaCloud()
-	defer cloud.Close()
+func waitFor(t *testing.T, what string, ok func() bool) {
+	for i := 0; i < 200; i++ {
+		if ok() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("never: %s", what)
+}
+
+// Her card signs in with the Smart Life user code: a QR code on it, and once scanned in the app she is signed in, the
+// account's devices offered; a sensor added by its ID gives her world its line. Her card's state never carries the
+// tokens; tuya.json is the process's alone. CONTROLS: a wrong user code gives no QR code; before the scan she is not
+// signed in; a malformed ID and one not in the account are not added.
+func TestHerCardSignsInAndAddsASensor(t *testing.T) {
+	var scanned atomic.Bool
+	tuyaSrv := smartLife(&scanned)
+	defer tuyaSrv.Close()
 	pn := &panel{}
 	nina := pn.server(t)
 	defer nina.Close()
-	dir := t.TempDir()
-	p := &Plugin{Path: filepath.Join(dir, "tuya.json"), Nina: &Nina{URL: nina.URL, Token: "tok"}, Base: cloud.URL,
-		Now: func() time.Time { return time.Unix(1796330000+60, 0) }}
+	p := &Plugin{Path: filepath.Join(t.TempDir(), "tuya.json"), Nina: &Nina{URL: nina.URL, Token: "tok"}, Now: time.Now,
+		LoginURL: tuyaSrv.URL, Poll: 20 * time.Millisecond}
 	mux := http.NewServeMux()
 	p.Routes(mux)
 	srv := httptest.NewServer(mux)
@@ -98,54 +147,53 @@ func TestHerCardAddsASensorByItsID(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	if c := call("/ui/credentials", map[string]string{"access_id": "wrong", "access_secret": "s3cret-value", "region": "eu"}); c == 200 {
-		t.Error("CONTROL: credentials Tuya refuses were taken")
+	if c := call("/ui/login", map[string]string{"user_code": "nope"}); c == 200 {
+		t.Error("CONTROL: a wrong user code gave a QR code")
 	}
-	if _, err := os.Stat(p.Path); err == nil {
-		t.Error("CONTROL: a refused project was saved")
+	if c := call("/ui/login", map[string]string{"user_code": "UC1"}); c != 200 {
+		t.Fatalf("login: %d %v", c, pn.last())
 	}
-	if c := call("/ui/credentials", map[string]string{"access_id": "id1", "access_secret": "s3cret-value", "region": "eu"}); c != 200 {
-		t.Fatalf("credentials: %d (%v)", c, pn.last())
+	st := p.State()
+	if qr, _ := st["qr"].(string); !strings.HasPrefix(qr, "data:image/png;base64,") || st["signed_in"] != false {
+		t.Fatalf("CONTROL: before the scan: %v", st)
 	}
-	if c := call("/ui/sensors/add", map[string]string{"id": "not an id!", "name": "x"}); c == 200 {
+	scanned.Store(true)
+	waitFor(t, "signed in", func() bool { return p.State()["signed_in"] == true && p.State()["devices"] != nil })
+	if st := p.State(); st["account"] != "ana@example.com" || st["qr"] != nil || len(st["devices"].([]tuya.Device)) != 2 {
+		t.Errorf("signed in: %v", st)
+	}
+	if c := call("/ui/sensors/add", map[string]string{"id": "not an id!"}); c == 200 {
 		t.Error("CONTROL: a malformed ID was added")
 	}
-	if c := call("/ui/sensors/add", map[string]string{"id": "someoneelses0000000", "name": "x"}); c == 200 {
-		t.Error("CONTROL: a device the project does not have was added")
+	if c := call("/ui/sensors/add", map[string]string{"id": "notinthisaccount0000"}); c == 200 {
+		t.Error("CONTROL: a device not in the account was added")
 	}
 	if c := call("/ui/sensors/add", map[string]string{"id": "bfa75f76ed436d0166bjen", "name": "office"}); c != 200 {
-		t.Fatalf("add: %d (%v)", c, pn.last())
+		t.Fatalf("add: %d %v", c, pn.last())
 	}
-	for i := 0; i < 50; i++ {
+	waitFor(t, "her world's line", func() bool {
 		pn.mu.Lock()
-		l := pn.lines["tuya_bfa75f76ed436d0166bjen"]
-		pn.mu.Unlock()
-		if l != "" {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		defer pn.mu.Unlock()
+		return pn.lines["tuya_bfa75f76ed436d0166bjen"] != ""
+	})
 	pn.mu.Lock()
 	line := pn.lines["tuya_bfa75f76ed436d0166bjen"]
 	pn.mu.Unlock()
 	if line != "sensor office: 21.4 °C, 48 % humidity, battery high (just now)" {
 		t.Errorf("her world: %q", line)
 	}
-	st, _ := json.Marshal(p.State())
-	if strings.Contains(string(st), "s3cret") || !strings.Contains(string(st), `"name":"office"`) {
-		t.Errorf("state %s", st)
+	b, _ := json.Marshal(pn.states)
+	if strings.Contains(string(b), "a1") && strings.Contains(string(b), `"access_token"`) || strings.Contains(string(b), "r1\"") {
+		t.Errorf("a token went to her screens: %s", b)
 	}
 	fi, err := os.Stat(p.Path)
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("tuya.json: %v %v", fi, err)
 	}
-	b, _ := os.ReadFile(p.Path)
 	var saved Settings
-	json.Unmarshal(b, &saved)
-	if len(saved.Sensors) != 1 || saved.Sensors[0].Name != "office" || saved.AccessSecret != "s3cret-value" {
-		t.Errorf("saved %+v", saved)
-	}
-	if c := call("/ui/sensors/remove", map[string]string{"id": "bfa75f76ed436d0166bjen"}); c != 200 || len(p.State()["sensors"].([]map[string]any)) != 0 {
-		t.Errorf("remove: %d %v", c, p.State())
+	sb, _ := os.ReadFile(p.Path)
+	json.Unmarshal(sb, &saved)
+	if saved.Account == nil || saved.Account.RefreshToken != "r1" || len(saved.Sensors) != 1 {
+		t.Errorf("saved %s", sb)
 	}
 }

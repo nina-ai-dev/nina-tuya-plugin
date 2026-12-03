@@ -1,185 +1,359 @@
-// Package tuya reads Tuya devices through Tuya's cloud API (the OpenAPI of a Tuya IoT cloud project linked to the
-// person's Smart Life account): a battery sensor sleeps and talks only to Tuya's cloud, which keeps its last reading
-// (pero, 2026-12-03: the TH01Y on its stock firmware said nothing on the LAN in three captures). Requests are signed
-// (HMAC-SHA256 over the client id, the token, the time, a nonce and the request); the access token is kept until it
-// expires.
+// Package tuya reads the person's Tuya devices through Tuya's Device Sharing API: the person's Smart Life account,
+// signed in once by its user code and a QR code scanned in the Smart Life app, with no Tuya developer project (the
+// way Home Assistant's Tuya integration signs in; Tuya's MIT-licensed tuya-device-sharing-sdk, ported here: the
+// sign-in, the signed and encrypted requests, the token's renewal, a device's details and specifications). A battery
+// sensor sleeps and talks only to Tuya's cloud, which keeps its last reading (pero, 2026-12-03: the TH01Y said
+// nothing on the LAN in three captures).
+//
+// The app identity is Home Assistant's (ClientID, Schema): the person's own account through it. A Nina published to
+// others needs an identity of her own from Tuya.
 package tuya
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Regions are Tuya's data centers by the names the person sees in the IoT platform.
-var Regions = map[string]string{
-	"eu":  "https://openapi.tuyaeu.com",      // Central Europe
-	"weu": "https://openapi-weaz.tuyaeu.com", // Western Europe
-	"us":  "https://openapi.tuyaus.com",      // Western America
-	"eus": "https://openapi-ueaz.tuyaus.com", // Eastern America
-	"cn":  "https://openapi.tuyacn.com",      // China
-	"in":  "https://openapi.tuyain.com",      // India
+const (
+	ClientID = "HA_3y9q4ak7g4ephrvke" // Home Assistant's Tuya app identity (its tuya integration's const.py)
+	Schema   = "haauthorize"
+	LoginURL = "https://apigw.iotbing.com"
+)
+
+// Token is a signed-in account: what the sign-in gives, kept (tuya.json) and renewed.
+type Token struct {
+	UserCode     string `json:"user_code"`
+	Endpoint     string `json:"endpoint"`    // the account's API (https://apigw.tuyaeu.com)
+	TerminalID   string `json:"terminal_id"` // this sign-in's
+	UID          string `json:"uid"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpireMS     int64  `json:"expire_ms"` // when the access token expires (unix ms)
+	Username     string `json:"username,omitempty"`
 }
 
-// Client is one cloud project's access.
-type Client struct {
-	ID, Secret string
-	Base       string // a Regions value (tests: an httptest server)
-	HTTP       *http.Client
-	Now        func() time.Time
-
-	mu    sync.Mutex
-	token string
-	until time.Time
-	specs map[string]map[string]int // device → code → its scale (cached)
-}
-
-// New is a client for a project in a region (a Regions key, or a URL).
-func New(id, secret, region string) (*Client, error) {
-	base := Regions[region]
-	if base == "" && (strings.HasPrefix(region, "https://") || strings.HasPrefix(region, "http://127.0.0.1:")) { // a URL (tests: a local server)
-		base = region
-	}
-	if base == "" {
-		return nil, fmt.Errorf("region %q: one of eu, weu, us, eus, cn, in", region)
-	}
-	if id == "" || secret == "" {
-		return nil, errors.New("the project's Access ID and Access Secret")
-	}
-	return &Client{ID: id, Secret: secret, Base: base, HTTP: &http.Client{Timeout: 20 * time.Second}, Now: time.Now}, nil
-}
-
-// Sign is Tuya's signature: HMAC-SHA256 with the secret over id, token, t, nonce and the request's string to sign
-// (method, the body's SHA-256, no signed headers, the path with its query sorted), upper-case hex.
-func Sign(id, secret, token, t, nonce, method, pathQuery string, body []byte) string {
-	h := sha256.Sum256(body)
-	toSign := method + "\n" + hex.EncodeToString(h[:]) + "\n\n" + pathQuery
-	m := hmac.New(sha256.New, []byte(secret))
-	m.Write([]byte(id + token + t + nonce + toSign))
-	return strings.ToUpper(hex.EncodeToString(m.Sum(nil)))
-}
-
-// sortedQuery: the path with its query keys sorted, as Tuya signs it.
-func sortedQuery(p string, q url.Values) string {
-	if len(q) == 0 {
-		return p
-	}
-	keys := make([]string, 0, len(q))
-	for k := range q {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var parts []string
-	for _, k := range keys {
-		for _, v := range q[k] {
-			parts = append(parts, k+"="+v)
-		}
-	}
-	return p + "?" + strings.Join(parts, "&")
-}
-
-// Error is Tuya's refusal (its code and message).
+// Error is Tuya's refusal.
 type Error struct {
-	Code int
+	Code any
 	Msg  string
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("Tuya: %s (code %d)", e.Msg, e.Code) }
+func (e *Error) Error() string { return fmt.Sprintf("Tuya: %s (code %v)", e.Msg, e.Code) }
 
-func (c *Client) do(ctx context.Context, method, path string, q url.Values, token string, out any) error {
-	pq := sortedQuery(path, q)
-	t := strconv.FormatInt(c.Now().UnixMilli(), 10)
-	nb := make([]byte, 8)
-	rand.Read(nb)
-	nonce := hex.EncodeToString(nb)
-	req, err := http.NewRequestWithContext(ctx, method, c.Base+pq, nil)
+func httpc(c *http.Client) *http.Client {
+	if c != nil {
+		return c
+	}
+	return &http.Client{Timeout: 30 * time.Second}
+}
+
+// QR starts a sign-in for a Smart Life user code (the app: Me → ⚙ → Account and Security → User Code): the code to
+// show as a QR (QRContent) and to poll with Login.
+func QR(ctx context.Context, hc *http.Client, base, userCode string) (string, error) {
+	q := url.Values{"clientid": {ClientID}, "usercode": {userCode}, "schema": {Schema}}
+	var r struct {
+		Success bool   `json:"success"`
+		Code    any    `json:"code"`
+		Msg     string `json:"msg"`
+		Result  struct {
+			QRCode string `json:"qrcode"`
+		} `json:"result"`
+	}
+	if err := plain(ctx, hc, "POST", base+"/v1.0/m/life/home-assistant/qrcode/tokens?"+q.Encode(), &r); err != nil {
+		return "", err
+	}
+	if !r.Success || r.Result.QRCode == "" {
+		return "", &Error{r.Code, firstOf(r.Msg, "no QR code for that user code")}
+	}
+	return r.Result.QRCode, nil
+}
+
+// QRContent is what the QR code says: the Smart Life app's sign-in.
+func QRContent(qrcode string) string { return "tuyaSmart--qrLogin?token=" + qrcode }
+
+// Login asks whether the QR code was scanned and the sign-in confirmed in the app: the token when it was, nil while not.
+func Login(ctx context.Context, hc *http.Client, base, qrcode, userCode string) (*Token, error) {
+	q := url.Values{"clientid": {ClientID}, "usercode": {userCode}}
+	var r struct {
+		Success bool  `json:"success"`
+		T       int64 `json:"t"`
+		Result  struct {
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+			ExpireTime   int64  `json:"expire_time"`
+			UID          string `json:"uid"`
+			Endpoint     string `json:"endpoint"`
+			TerminalID   string `json:"terminal_id"`
+			Username     string `json:"username"`
+		} `json:"result"`
+	}
+	if err := plain(ctx, hc, "GET", base+"/v1.0/m/life/home-assistant/qrcode/tokens/"+url.PathEscape(qrcode)+"?"+q.Encode(), &r); err != nil {
+		return nil, err
+	}
+	if !r.Success || r.Result.AccessToken == "" {
+		return nil, nil // not scanned yet (Tuya says so as a failure)
+	}
+	x := r.Result
+	return &Token{UserCode: userCode, Endpoint: x.Endpoint, TerminalID: x.TerminalID, UID: x.UID, AccessToken: x.AccessToken,
+		RefreshToken: x.RefreshToken, ExpireMS: r.T + x.ExpireTime*1000, Username: x.Username}, nil
+}
+
+func plain(ctx context.Context, hc *http.Client, method, u string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("client_id", c.ID)
-	req.Header.Set("t", t)
-	req.Header.Set("nonce", nonce)
-	req.Header.Set("sign_method", "HMAC-SHA256")
-	req.Header.Set("sign", Sign(c.ID, c.Secret, token, t, nonce, method, pq, nil))
-	if token != "" {
-		req.Header.Set("access_token", token)
-	}
-	resp, err := c.HTTP.Do(req)
+	resp, err := httpc(hc).Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
-	var r struct {
-		Success bool            `json:"success"`
-		Code    int             `json:"code"`
-		Msg     string          `json:"msg"`
-		Result  json.RawMessage `json:"result"`
-	}
-	if err := json.Unmarshal(b, &r); err != nil {
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err := json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("Tuya answered %s: %.120s", resp.Status, b)
-	}
-	if !r.Success {
-		return &Error{Code: r.Code, Msg: r.Msg}
-	}
-	if out != nil {
-		return json.Unmarshal(r.Result, out)
 	}
 	return nil
 }
 
-// accessToken: the project's token, fetched again a minute before it expires, or when Tuya says it is not valid.
-func (c *Client) accessToken(ctx context.Context, fresh bool) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !fresh && c.token != "" && c.Now().Before(c.until) {
-		return c.token, nil
-	}
-	var r struct {
-		AccessToken string `json:"access_token"`
-		ExpireTime  int    `json:"expire_time"`
-	}
-	if err := c.do(ctx, "GET", "/v1.0/token", url.Values{"grant_type": {"1"}}, "", &r); err != nil {
-		return "", err
-	}
-	c.token, c.until = r.AccessToken, c.Now().Add(time.Duration(max(r.ExpireTime-60, 30))*time.Second)
-	return c.token, nil
+// Client is a signed-in account's API.
+type Client struct {
+	HTTP  *http.Client
+	Now   func() time.Time
+	Saved func(Token) // a renewed token, to keep
+
+	mu    sync.Mutex
+	tok   Token
+	specs map[string]map[string]int // device → status code → its scale
 }
 
-// Check: the project's credentials are taken (a token).
-func (c *Client) Check(ctx context.Context) error { _, err := c.accessToken(ctx, true); return err }
+// New is a client for a signed-in account.
+func New(t Token) *Client { return &Client{tok: t, Now: time.Now} }
 
-func (c *Client) get(ctx context.Context, path string, out any) error {
-	tok, err := c.accessToken(ctx, false)
-	if err != nil {
-		return err
-	}
-	err = c.do(ctx, "GET", path, nil, tok, out)
-	var te *Error
-	if errors.As(err, &te) && te.Code == 1010 { // token invalid: once again with a new one
-		if tok, err = c.accessToken(ctx, true); err != nil {
-			return err
+// Token is the account's token now.
+func (c *Client) Token() Token { c.mu.Lock(); defer c.mu.Unlock(); return c.tok }
+
+// RequestSecret is a request's AES key and signing key: hashKey = md5hex(rid + refresh token); secret = the first 16
+// hex characters of HMAC-SHA256(rid, hashKey) (no session id).
+func RequestSecret(rid, refresh string) (secret, hashKey string) {
+	h := md5.Sum([]byte(rid + refresh))
+	hashKey = hex.EncodeToString(h[:])
+	m := hmac.New(sha256.New, []byte(rid))
+	m.Write([]byte(hashKey))
+	return hex.EncodeToString(m.Sum(nil))[:16], hashKey
+}
+
+// SignRequest: HMAC-SHA256(hashKey) over the headers that are set ("X-appKey=…||X-requestId=…||X-time=…||X-token=…"),
+// then the encrypted query and body.
+func SignRequest(hashKey string, h map[string]string, query, body string) string {
+	var parts []string
+	for _, k := range []string{"X-appKey", "X-requestId", "X-sid", "X-time", "X-token"} {
+		if v := h[k]; v != "" {
+			parts = append(parts, k+"="+v)
 		}
-		err = c.do(ctx, "GET", path, nil, tok, out)
 	}
-	return err
+	m := hmac.New(sha256.New, []byte(hashKey))
+	m.Write([]byte(strings.Join(parts, "||") + query + body))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+const nonceChars = "ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678"
+
+// Encrypt: AES-GCM with the request's secret and a 12-character nonce; base64(nonce) + base64(ciphertext and tag).
+func Encrypt(plain []byte, secret string) (string, error) {
+	nonce := make([]byte, 12)
+	for i := range nonce {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(nonceChars))))
+		if err != nil {
+			return "", err
+		}
+		nonce[i] = nonceChars[n.Int64()]
+	}
+	g, err := gcm(secret)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(nonce) + base64.StdEncoding.EncodeToString(g.Seal(nil, nonce, plain, nil)), nil
+}
+
+// Decrypt is a result: base64 of the nonce (12 bytes) and the ciphertext with its tag.
+func Decrypt(data, secret string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil || len(b) < 12+16 {
+		return nil, fmt.Errorf("Tuya's result is not what it encrypts (%v)", err)
+	}
+	g, err := gcm(secret)
+	if err != nil {
+		return nil, err
+	}
+	return g.Open(nil, b[:12], b[12:], nil)
+}
+
+func gcm(secret string) (cipher.AEAD, error) {
+	blk, err := aes.NewCipher([]byte(secret))
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(blk)
+}
+
+func uuid4() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b)
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+// request is one signed, encrypted call; its result decrypted into out (t: the answer's time, ms).
+func (c *Client) request(ctx context.Context, method, path string, params map[string]any, out any, renewing bool) (t int64, err error) {
+	if !renewing {
+		if err := c.renew(ctx); err != nil {
+			return 0, err
+		}
+	}
+	tok := c.Token()
+	rid := uuid4()
+	secret, hashKey := RequestSecret(rid, tok.RefreshToken)
+	u := strings.TrimRight(tok.Endpoint, "/") + path
+	query := ""
+	if len(params) > 0 {
+		p, _ := json.Marshal(params)
+		enc, err := Encrypt(p, secret)
+		if err != nil {
+			return 0, err
+		}
+		query = enc
+		u += "?" + url.Values{"encdata": {enc}}.Encode()
+	}
+	h := map[string]string{"X-appKey": ClientID, "X-requestId": rid, "X-sid": "", "X-time": strconv.FormatInt(c.Now().UnixMilli(), 10)}
+	if tok.AccessToken != "" {
+		h["X-token"] = tok.AccessToken
+	}
+	h["X-sign"] = SignRequest(hashKey, h, query, "")
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
+	if err != nil {
+		return 0, err
+	}
+	for k, v := range h {
+		req.Header.Set(k, v)
+	}
+	resp, err := httpc(c.HTTP).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("Tuya: %s %.120s", resp.Status, b)
+	}
+	var r struct {
+		Success bool            `json:"success"`
+		T       int64           `json:"t"`
+		Code    any             `json:"code"`
+		Msg     string          `json:"msg"`
+		Result  json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return 0, fmt.Errorf("Tuya answered %.120s", b)
+	}
+	if !r.Success {
+		return r.T, &Error{r.Code, r.Msg}
+	}
+	if out == nil || len(r.Result) == 0 || string(r.Result) == "null" {
+		return r.T, nil
+	}
+	var enc string
+	if json.Unmarshal(r.Result, &enc) != nil {
+		return r.T, json.Unmarshal(r.Result, out) // not encrypted
+	}
+	p, err := Decrypt(enc, secret)
+	if err != nil {
+		return r.T, err
+	}
+	return r.T, json.Unmarshal(p, out)
+}
+
+// renew: the access token renewed a minute before it expires (its refresh token: GET /v1.0/m/token/<refresh>).
+func (c *Client) renew(ctx context.Context) error {
+	tok := c.Token()
+	if tok.ExpireMS-60_000 > c.Now().UnixMilli() {
+		return nil
+	}
+	var r struct {
+		ExpireTime   int64  `json:"expireTime"`
+		UID          string `json:"uid"`
+		AccessToken  string `json:"accessToken"`
+		RefreshToken string `json:"refreshToken"`
+	}
+	t, err := c.request(ctx, "GET", "/v1.0/m/token/"+url.PathEscape(tok.RefreshToken), nil, &r, true)
+	if err != nil {
+		return fmt.Errorf("the sign-in could not be renewed (sign in again): %w", err)
+	}
+	if r.AccessToken == "" {
+		return errors.New("the sign-in could not be renewed (sign in again)")
+	}
+	if t == 0 {
+		t = c.Now().UnixMilli()
+	}
+	c.mu.Lock()
+	c.tok.AccessToken, c.tok.RefreshToken, c.tok.ExpireMS = r.AccessToken, r.RefreshToken, t+r.ExpireTime*1000
+	if r.UID != "" {
+		c.tok.UID = r.UID
+	}
+	nt := c.tok
+	c.mu.Unlock()
+	if c.Saved != nil {
+		c.Saved(nt)
+	}
+	return nil
+}
+
+// Device is one of the account's devices, as its homes list them.
+type Device struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	Online   bool   `json:"online"`
+}
+
+// Devices are the account's devices, in all its homes (the card offers the sensors among them).
+func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	var homes []struct {
+		OwnerID any    `json:"ownerId"`
+		Name    string `json:"name"`
+	}
+	if _, err := c.request(ctx, "GET", "/v1.0/m/life/users/homes", nil, &homes, false); err != nil {
+		return nil, err
+	}
+	var out []Device
+	for _, h := range homes {
+		var ds []Device
+		if _, err := c.request(ctx, "GET", "/v1.0/m/life/ha/home/devices", map[string]any{"homeId": fmt.Sprint(h.OwnerID)}, &ds, false); err != nil {
+			return out, err
+		}
+		out = append(out, ds...)
+	}
+	return out, nil
 }
 
 // Reading is a sensor now, as Tuya's cloud last heard it.
@@ -199,7 +373,7 @@ type status struct {
 	Value json.RawMessage `json:"value"`
 }
 
-// scales: each status code's scale (its value / 10^scale), from the device's specifications (cached).
+// scales: each status code's scale (value / 10^scale), from the device's specifications (cached).
 func (c *Client) scales(ctx context.Context, id string) map[string]int {
 	c.mu.Lock()
 	if s, ok := c.specs[id]; ok {
@@ -213,10 +387,10 @@ func (c *Client) scales(ctx context.Context, id string) map[string]int {
 			Values string `json:"values"`
 		} `json:"status"`
 	}
-	out := map[string]int{}
-	if err := c.get(ctx, "/v1.0/devices/"+url.PathEscape(id)+"/specifications", &r); err != nil {
-		return nil // not cached: asked again next time
+	if _, err := c.request(ctx, "GET", "/v1.1/m/life/"+url.PathEscape(id)+"/specifications", nil, &r, false); err != nil {
+		return nil
 	}
+	out := map[string]int{}
 	for _, s := range r.Status {
 		var v struct {
 			Scale int `json:"scale"`
@@ -234,20 +408,25 @@ func (c *Client) scales(ctx context.Context, id string) map[string]int {
 	return out
 }
 
-// Read is one device's reading: its online state, its last report, and its temperature, humidity and battery
-// whatever codes its category uses (va_temperature or temp_current, va_humidity or humidity_value, battery_state or
-// battery_percentage), scaled by its specifications.
+// Read is one device's reading: online, its last report, and its temperature, humidity and battery, whatever codes its
+// category uses (va_temperature or temp_current, va_humidity or humidity_value, battery_state or battery_percentage),
+// scaled by its specifications.
 func (c *Client) Read(ctx context.Context, id string) (Reading, error) {
-	var d struct {
+	var ds []struct {
+		ID         string   `json:"id"`
 		Name       string   `json:"name"`
 		Online     bool     `json:"online"`
 		Category   string   `json:"category"`
 		UpdateTime int64    `json:"update_time"`
 		Status     []status `json:"status"`
 	}
-	if err := c.get(ctx, "/v1.0/devices/"+url.PathEscape(id), &d); err != nil {
+	if _, err := c.request(ctx, "GET", "/v1.0/m/life/ha/devices/detail", map[string]any{"devIds": id}, &ds, false); err != nil {
 		return Reading{ID: id}, err
 	}
+	if len(ds) == 0 {
+		return Reading{ID: id}, fmt.Errorf("no device %s in this Smart Life account", id)
+	}
+	d := ds[0]
 	r := Reading{ID: id, Name: d.Name, Online: d.Online, Category: d.Category, Updated: d.UpdateTime}
 	sc := c.scales(ctx, id)
 	num := func(s status) (float64, bool) {
@@ -256,7 +435,7 @@ func (c *Client) Read(ctx context.Context, id string) (Reading, error) {
 			return 0, false
 		}
 		scale, known := sc[s.Code]
-		if !known && strings.Contains(s.Code, "temp") && math.Abs(f) > 100 { // no specifications: tenths, as these sensors send
+		if !known && strings.Contains(s.Code, "temp") && math.Abs(f) > 100 { // no specifications: tenths, as these send
 			scale = 1
 		}
 		return f / math.Pow(10, float64(scale)), true
@@ -314,4 +493,11 @@ func ago(d time.Duration) string {
 		return fmt.Sprintf("%d h ago", int(d.Hours()))
 	}
 	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
+}
+
+func firstOf(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

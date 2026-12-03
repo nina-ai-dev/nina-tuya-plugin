@@ -7,10 +7,11 @@ like), read from Tuya's cloud through the person's own Tuya IoT cloud project.
 cloud. On pero (2026-12-03) three LAN captures, with its button pressed and after a re-pairing, held nothing from it:
 no Tuya announcement, not even a broadcast. The cloud keeps its last reading, which is what Nina shows.
 
-**Setup, once.** At [iot.tuya.com](https://iot.tuya.com): a Cloud project (Smart Home, the data center of your Smart
-Life account: Central Europe for Romania), your Smart Life account linked to it (Devices → Link App Account, the QR
-in Smart Life), then the project's Access ID and Access Secret in Nina's settings (Tuya sensors). Then each sensor by
-its device ID: in Smart Life, the sensor → ✎ → Device information → Virtual ID.
+**Setup, once.** In Nina's settings (Tuya sensors): your Smart Life user code (the app: Me → ⚙ → Account and Security
+→ User Code), then the QR code her card shows, scanned in Smart Life and confirmed. That is Tuya's Device Sharing, the
+way Home Assistant's Tuya integration signs in, with Home Assistant's app identity: your own account, no Tuya developer
+project. Then the sensors, from your account's devices or by device ID (the sensor → ✎ → Device information →
+Virtual ID). The client is a Go port of Tuya's MIT-licensed tuya-device-sharing-sdk (its crypto checked against it).
 
 **How it runs.** `nina-tuya` is its own process: Nina starts it from her plugin store (`plugin.yaml` `process:`; its
 release carries `nina-tuya-linux-{amd64,arm64}`). Its settings are its data folder's `tuya.json` (chmod 600). Every

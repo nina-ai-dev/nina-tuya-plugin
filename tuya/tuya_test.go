@@ -2,9 +2,6 @@ package tuya
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,70 +12,131 @@ import (
 	"time"
 )
 
-// cloud is a fake Tuya cloud: it checks each request's signature as Tuya's documentation defines it (written out
-// here, not with Sign), gives a token, and one TH sensor (va_temperature in tenths, its specifications saying so).
-func cloud(t *testing.T, secret string, tokens *int32) *httptest.Server {
+// Vectors made by Tuya's own Python SDK (tuya-device-sharing-sdk 0.2.15: _secret_generating, _aes_gcm_encrypt,
+// _restful_sign) for one request: the Go port derives the same keys, signs the same, and opens what Python sealed.
+// CONTROL: another refresh token gives other keys, and the sealed query does not open with them.
+func TestThePortMatchesTuyasSDK(t *testing.T) {
+	const rid, refresh = "0b9d3c1e-6a4f-4c2b-9e1d-7f3a2b5c8d90", "refresh-token-example"
+	const query = "U0RaWXAzeHIyTjVTHNgsXV84F0LXzjNteM7VTivIO9vfzN8Yoee64DEQBXj2zY94cLFehdlyKcI6+elTkEfE"
+	secret, hk := RequestSecret(rid, refresh)
+	if hk != "180fd7a0f2c576127c279dcbd898f989" || secret != "92e01d0ccbdef601" {
+		t.Fatalf("keys %s %s", hk, secret)
+	}
+	h := map[string]string{"X-appKey": ClientID, "X-requestId": rid, "X-sid": "", "X-time": "1796330000000", "X-token": "acc"}
+	if s := SignRequest(hk, h, query, ""); s != "4f38382afacae8b602075e1389a121a69a43863742c06906e5eda570606b261b" {
+		t.Errorf("sign %s", s)
+	}
+	p, err := Decrypt(query, secret)
+	if err != nil || string(p) != `{"devIds":"bfa75f76ed436d0166bjen"}` {
+		t.Errorf("opened %q %v", p, err)
+	}
+	other, _ := RequestSecret(rid, "another-refresh-token")
+	if other == secret {
+		t.Fatal("CONTROL: the same secret for another refresh token")
+	}
+	if _, err := Decrypt(query, other); err == nil {
+		t.Error("CONTROL: the sealed query opened with another's key")
+	}
+	enc, _ := Encrypt([]byte(`{"a":1}`), secret)
+	if back, err := Decrypt(enc, secret); err != nil || string(back) != `{"a":1}` {
+		t.Errorf("round trip %q %v", back, err)
+	}
+}
+
+// sharing is Tuya's sharing API for one account: it opens each request with the key the request's id and the refresh
+// token give, checks its signature, and seals its answer; one TH sensor; the token renewed once asked.
+func sharing(t *testing.T, renewals *int32) *httptest.Server {
+	refresh := "r1"
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := r.Header
-		pq := r.URL.Path
-		if r.URL.RawQuery != "" {
-			pq += "?" + r.URL.RawQuery
+		if strings.HasPrefix(r.URL.Path, "/v1.0/m/life/home-assistant/qrcode/tokens") { // the sign-in (no signature)
+			switch {
+			case r.Method == "POST" && r.URL.Query().Get("usercode") == "UC1" && r.URL.Query().Get("schema") == Schema:
+				fmt.Fprint(w, `{"success":true,"result":{"qrcode":"qr123"}}`)
+			case r.Method == "POST":
+				fmt.Fprint(w, `{"success":false,"code":1004,"msg":"user code invalid"}`)
+			case strings.HasSuffix(r.URL.Path, "/qr123"):
+				fmt.Fprintf(w, `{"success":true,"t":1796330000000,"result":{"access_token":"a1","refresh_token":"r1","expire_time":7200,
+				  "uid":"u1","endpoint":%q,"terminal_id":"term1","username":"ana"}}`, "http://"+r.Host)
+			}
+			return
 		}
-		empty := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" // SHA-256 of no body
-		str := h.Get("client_id") + h.Get("access_token") + h.Get("t") + h.Get("nonce") + r.Method + "\n" + empty + "\n\n" + pq
-		m := hmac.New(sha256.New, []byte(secret))
-		m.Write([]byte(str))
-		if want := strings.ToUpper(hex.EncodeToString(m.Sum(nil))); h.Get("sign") != want || h.Get("sign_method") != "HMAC-SHA256" {
+		rid := r.Header.Get("X-requestId")
+		secret, hk := RequestSecret(rid, refresh)
+		h := map[string]string{}
+		for _, k := range []string{"X-appKey", "X-requestId", "X-sid", "X-time", "X-token"} {
+			h[k] = r.Header.Get(k)
+		}
+		if r.Header.Get("X-sign") != SignRequest(hk, h, r.URL.Query().Get("encdata"), "") || h["X-appKey"] != ClientID {
 			fmt.Fprint(w, `{"success":false,"code":1004,"msg":"sign invalid"}`)
 			return
 		}
+		var params map[string]any
+		if e := r.URL.Query().Get("encdata"); e != "" {
+			p, err := Decrypt(e, secret)
+			if err != nil {
+				fmt.Fprint(w, `{"success":false,"code":1,"msg":"not opened"}`)
+				return
+			}
+			json.Unmarshal(p, &params)
+		}
+		answer := func(v string) {
+			enc, _ := Encrypt([]byte(v), secret)
+			fmt.Fprintf(w, `{"success":true,"t":1796330000000,"result":%q}`, enc)
+		}
 		switch {
-		case r.URL.Path == "/v1.0/token":
-			atomic.AddInt32(tokens, 1)
-			fmt.Fprint(w, `{"success":true,"result":{"access_token":"tok1","expire_time":7200}}`)
-		case h.Get("access_token") != "tok1":
+		case r.URL.Path == "/v1.0/m/token/r1":
+			atomic.AddInt32(renewals, 1)
+			enc, _ := Encrypt([]byte(`{"expireTime":7200,"uid":"u1","accessToken":"a2","refreshToken":"r1"}`), secret)
+			fmt.Fprintf(w, `{"success":true,"t":1796337170000,"result":%q}`, enc) // its own time: the token's last 30 s
+		case h["X-token"] != "a1" && h["X-token"] != "a2":
 			fmt.Fprint(w, `{"success":false,"code":1010,"msg":"token invalid"}`)
-		case r.URL.Path == "/v1.0/devices/bfa75f76ed436d0166bjen":
-			fmt.Fprint(w, `{"success":true,"result":{"name":"TH sensor","online":true,"category":"wsdcg","update_time":1796330000,
-			  "status":[{"code":"va_temperature","value":214},{"code":"va_humidity","value":48},{"code":"battery_state","value":"high"}]}}`)
-		case r.URL.Path == "/v1.0/devices/bfa75f76ed436d0166bjen/specifications":
-			fmt.Fprint(w, `{"success":true,"result":{"status":[{"code":"va_temperature","values":"{\"unit\":\"℃\",\"scale\":1}"},
-			  {"code":"va_humidity","values":"{\"unit\":\"%\",\"scale\":0}"}]}}`)
+		case r.URL.Path == "/v1.0/m/life/ha/devices/detail" && params["devIds"] == "bfa75f76ed436d0166bjen":
+			answer(`[{"id":"bfa75f76ed436d0166bjen","name":"TH sensor","online":true,"category":"wsdcg","update_time":1796330000,
+			  "status":[{"code":"va_temperature","value":214},{"code":"va_humidity","value":48},{"code":"battery_state","value":"high"}]}]`)
+		case r.URL.Path == "/v1.0/m/life/ha/devices/detail":
+			answer(`[]`)
+		case r.URL.Path == "/v1.1/m/life/bfa75f76ed436d0166bjen/specifications":
+			answer(`{"functions":[],"status":[{"code":"va_temperature","values":"{\"unit\":\"℃\",\"scale\":1}"},{"code":"va_humidity","values":"{\"scale\":0}"}]}`)
 		default:
 			fmt.Fprint(w, `{"success":false,"code":1106,"msg":"permission deny"}`)
 		}
 	}))
 }
 
-// A sensor is read through signed requests and one token: 21.4 °C (its tenths scaled by its specifications), 48 %,
-// battery high. CONTROLS: a wrong secret is refused at the token; a device the project does not have is Tuya's refusal.
-func TestASensorIsReadFromTuyasCloud(t *testing.T) {
-	var tokens int32
-	srv := cloud(t, "s3cret", &tokens)
+// A user code gives a QR code; once scanned, the sign-in; the account's sensor is read through signed, sealed
+// requests: 21.4 °C (tenths, by its specifications), 48 %, battery high; an expiring token is renewed and kept.
+// CONTROLS: a wrong user code gives no QR code; a device not in the account is said so.
+func TestASensorIsReadThroughTheSmartLifeAccount(t *testing.T) {
+	var renewals int32
+	srv := sharing(t, &renewals)
 	defer srv.Close()
-	c, err := New("id1", "s3cret", srv.URL)
-	if err != nil {
-		t.Fatal(err)
+	ctx := context.Background()
+	if _, err := QR(ctx, nil, srv.URL, "wrong"); err == nil {
+		t.Error("CONTROL: a wrong user code gave a QR code")
 	}
-	for i := 0; i < 2; i++ {
-		r, err := c.Read(context.Background(), "bfa75f76ed436d0166bjen")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if r.Temperature == nil || *r.Temperature != 21.4 || r.Humidity == nil || *r.Humidity != 48 || r.Battery != "high" || !r.Online {
-			b, _ := json.Marshal(r)
-			t.Fatalf("reading %s", b)
-		}
+	qr, err := QR(ctx, nil, srv.URL, "UC1")
+	if err != nil || QRContent(qr) != "tuyaSmart--qrLogin?token=qr123" {
+		t.Fatalf("%q %v", qr, err)
 	}
-	if tokens != 1 {
-		t.Errorf("tokens fetched %d, want 1 (kept until it expires)", tokens)
+	tok, err := Login(ctx, nil, srv.URL, qr, "UC1")
+	if err != nil || tok == nil || tok.Endpoint != srv.URL || tok.ExpireMS != 1796330000000+7200*1000 {
+		t.Fatalf("%+v %v", tok, err)
 	}
-	if _, err := c.Read(context.Background(), "someoneelses0000000"); err == nil || !strings.Contains(err.Error(), "permission deny") {
+	c := New(*tok)
+	now := time.UnixMilli(tok.ExpireMS - 30_000) // within its last minute: renewed first
+	c.Now = func() time.Time { return now }
+	var kept Token
+	c.Saved = func(t Token) { kept = t }
+	r, err := c.Read(ctx, "bfa75f76ed436d0166bjen")
+	if err != nil || r.Temperature == nil || *r.Temperature != 21.4 || *r.Humidity != 48 || r.Battery != "high" || !r.Online {
+		b, _ := json.Marshal(r)
+		t.Fatalf("%s %v", b, err)
+	}
+	if renewals != 1 || kept.AccessToken != "a2" {
+		t.Errorf("renewed %d times, kept %+v", renewals, kept)
+	}
+	if _, err := c.Read(ctx, "notmine0000000000000"); err == nil || !strings.Contains(err.Error(), "no device") {
 		t.Errorf("CONTROL: another's device: %v", err)
-	}
-	bad, _ := New("id1", "wrong", srv.URL)
-	if err := bad.Check(context.Background()); err == nil || !strings.Contains(err.Error(), "sign invalid") {
-		t.Errorf("CONTROL: a wrong secret: %v", err)
 	}
 }
 

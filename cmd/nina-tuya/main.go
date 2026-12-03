@@ -1,22 +1,25 @@
 // nina-tuya: the tuya plugin as its own process (nina-live app/processes.go: started by Nina from her plugin store,
 // its binary in its release). The person's Tuya sensors (a temperature and humidity sensor like the TH01Y), read from
-// Tuya's cloud: battery sensors sleep and talk only to it (pero, 2026-12-03).
+// Tuya's cloud through the person's Smart Life account (Tuya's Device Sharing: a user code and a QR code scanned in the
+// app; no developer project): battery sensors sleep and talk only to it (pero, 2026-12-03).
 //
-//   - her settings' Tuya card (web/tuya-card.js) calls it through her panel (plugin_call: /ui/state, /ui/credentials,
-//     /ui/sensors/add, /ui/sensors/remove, /ui/refresh); what it answers is its "tuya_state" event on her screens'
-//     stream: the project (never its secret), the sensors and their readings, the last error;
+//   - her settings' Tuya card (web/tuya-card.js) calls it through her panel (plugin_call: /ui/state, /ui/login,
+//     /ui/logout, /ui/devices, /ui/sensors/add, /ui/sensors/remove, /ui/refresh); what it answers is its "tuya_state"
+//     event on her screens' stream: the account (never its tokens), the QR code while signing in, the account's
+//     devices, the sensors and their readings, the last error;
 //   - every few minutes each sensor's reading goes into her world (observe: "office: 21.4 °C, 48 % humidity, battery
 //     high (12 min ago)") and to her screens (tuya_state);
 //   - her tasks get tuya_sensors (MCP): the readings now.
 //
-// Its settings are its data folder's tuya.json (chmod 600): the cloud project's Access ID and Secret, its region, and
-// the sensors by device ID (as Smart Life shows it: the device's Virtual ID) with the person's name for each.
+// Its settings are its data folder's tuya.json (chmod 600): the account's sign-in (tokens, renewed here) and the
+// sensors by device ID (as Smart Life shows it: the device's Virtual ID) with the person's name for each.
 package main
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,6 +35,7 @@ import (
 	"time"
 
 	"github.com/nina-ai-dev/nina-tuya-plugin/tuya"
+	"github.com/skip2/go-qrcode"
 )
 
 func env(k, d string) string {
@@ -46,7 +50,7 @@ func main() {
 	every, _ := time.ParseDuration(env("NINA_TUYA_EVERY", "5m"))
 	p := &Plugin{Path: filepath.Join(env("NINA_PLUGIN_DATA", "."), "tuya.json"),
 		Nina: &Nina{URL: strings.TrimRight(env("NINA_URL", "http://127.0.0.1:8770"), "/"), Token: os.Getenv("NINA_PLUGIN_TOKEN")},
-		Now:  time.Now}
+		Now:  time.Now, LoginURL: tuya.LoginURL}
 	if err := p.Load(); err != nil {
 		log.Printf("its settings: %v", err)
 	}
@@ -72,26 +76,27 @@ type Sensor struct {
 
 // Settings are tuya.json.
 type Settings struct {
-	AccessID     string   `json:"access_id"`
-	AccessSecret string   `json:"access_secret"`
-	Region       string   `json:"region"`
-	Sensors      []Sensor `json:"sensors"`
+	Account *tuya.Token `json:"account,omitempty"`
+	Sensors []Sensor    `json:"sensors"`
 }
 
 // Plugin is the process's state.
 type Plugin struct {
-	Path string
-	Nina *Nina
-	Now  func() time.Time
-	// Base: Tuya's API for every region (tests: an httptest server); "" the region's own
-	Base string
+	Path     string
+	Nina     *Nina
+	Now      func() time.Time
+	LoginURL string        // Tuya's sign-in (tests: an httptest server)
+	Poll     time.Duration // how often a sign-in in progress is asked about (2 s)
 
 	mu       sync.Mutex
 	s        Settings
 	cli      *tuya.Client
 	readings map[string]tuya.Reading
 	errs     map[string]string // sensor → its last error
-	err      string            // the project's last error
+	err      string            // the account's last error
+	qr       string            // a sign-in in progress: its QR code (a PNG data URL)
+	login    string            // waiting | done | expired
+	devices  []tuya.Device     // the account's, as last listed
 }
 
 // Load reads tuya.json (none yet: nothing set).
@@ -109,26 +114,32 @@ func (p *Plugin) Load() error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.s = s
-	p.cli = nil
-	if s.AccessID != "" {
-		p.cli, err = p.client(s)
+	p.s, p.cli = s, nil
+	if s.Account != nil {
+		p.cli = p.client(*s.Account)
 	}
-	return err
+	return nil
 }
 
-func (p *Plugin) client(s Settings) (*tuya.Client, error) {
-	c, err := tuya.New(s.AccessID, s.AccessSecret, firstOf(s.Region, "eu"))
-	if err == nil && p.Base != "" {
-		c.Base = p.Base
-	}
-	if err == nil && p.Now != nil {
+func (p *Plugin) client(t tuya.Token) *tuya.Client {
+	c := tuya.New(t)
+	if p.Now != nil {
 		c.Now = p.Now
 	}
-	return c, err
+	c.Saved = func(nt tuya.Token) { // a renewed token: kept
+		p.mu.Lock()
+		s := p.s
+		s.Account = &nt
+		p.s = s
+		p.mu.Unlock()
+		if err := p.save(s); err != nil {
+			log.Printf("its renewed sign-in not kept: %v", err)
+		}
+	}
+	return c
 }
 
-// save writes tuya.json (0600: its secret).
+// save writes tuya.json (0600: the account's tokens).
 func (p *Plugin) save(s Settings) error {
 	b, _ := json.MarshalIndent(s, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(p.Path), 0o700); err != nil {
@@ -167,7 +178,7 @@ func (p *Plugin) Refresh(ctx context.Context) {
 	p.Nina.Event("tuya_state", p.State())
 }
 
-// State is what her card shows (never the secret).
+// State is what her card shows (never the tokens).
 func (p *Plugin) State() map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -183,15 +194,100 @@ func (p *Plugin) State() map[string]any {
 		}
 		ss = append(ss, e)
 	}
-	tail := p.s.AccessID
-	if len(tail) > 4 {
-		tail = "…" + tail[len(tail)-4:]
+	st := map[string]any{"signed_in": p.cli != nil, "sensors": ss, "error": p.err, "login": p.login}
+	if p.s.Account != nil {
+		st["account"] = firstOf(p.s.Account.Username, p.s.Account.UID)
 	}
-	return map[string]any{"configured": p.cli != nil, "access_id": tail, "secret_set": p.s.AccessSecret != "",
-		"region": firstOf(p.s.Region, "eu"), "sensors": ss, "error": p.err}
+	if p.login == "waiting" && p.qr != "" {
+		st["qr"] = p.qr
+	}
+	if p.devices != nil {
+		st["devices"] = p.devices
+	}
+	return st
 }
 
 var deviceID = regexp.MustCompile(`^[A-Za-z0-9]{10,40}$`)
+
+// signIn: a QR code for the user code on her card, then the sign-in asked about until it is scanned and confirmed in
+// the Smart Life app (three minutes at most).
+func (p *Plugin) signIn(userCode string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	qr, err := tuya.QR(ctx, nil, p.LoginURL, userCode)
+	cancel()
+	if err != nil {
+		return err
+	}
+	png, err := qrcode.Encode(tuya.QRContent(qr), qrcode.Medium, 320)
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.qr, p.login, p.err = "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png), "waiting", ""
+	p.mu.Unlock()
+	p.Nina.Event("tuya_state", p.State())
+	poll := p.Poll
+	if poll == 0 {
+		poll = 2 * time.Second
+	}
+	go func() {
+		end := time.Now().Add(3 * time.Minute)
+		for time.Now().Before(end) {
+			time.Sleep(poll)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			tok, err := tuya.Login(ctx, nil, p.LoginURL, qr, userCode)
+			cancel()
+			if err != nil {
+				log.Printf("its sign-in: %v", err)
+				continue
+			}
+			if tok == nil {
+				continue
+			}
+			p.mu.Lock()
+			s := p.s
+			s.Account = tok
+			p.s, p.cli, p.qr, p.login = s, p.client(*tok), "", "done"
+			p.mu.Unlock()
+			if err := p.save(s); err != nil {
+				log.Printf("its sign-in not kept: %v", err)
+			}
+			log.Printf("signed in to Smart Life as %s", firstOf(tok.Username, tok.UID))
+			p.listDevices()
+			p.Refresh(context.Background())
+			return
+		}
+		p.mu.Lock()
+		if p.login == "waiting" {
+			p.qr, p.login, p.err = "", "expired", "the QR code was not scanned in three minutes: sign in again"
+		}
+		p.mu.Unlock()
+		p.Nina.Event("tuya_state", p.State())
+	}()
+	return nil
+}
+
+// listDevices: the account's devices, for her card to pick sensors from.
+func (p *Plugin) listDevices() error {
+	p.mu.Lock()
+	cli := p.cli
+	p.mu.Unlock()
+	if cli == nil {
+		return errors.New("not signed in to Smart Life yet")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ds, err := cli.Devices(ctx)
+	cancel()
+	if err != nil {
+		return err
+	}
+	sort.SliceStable(ds, func(i, j int) bool { return ds[i].Name < ds[j].Name })
+	p.mu.Lock()
+	p.devices = ds
+	p.mu.Unlock()
+	p.Nina.Event("tuya_state", p.State())
+	return nil
+}
 
 // Routes: its MCP server and its card's calls (under /ui/, through her panel's plugin_call).
 func (p *Plugin) Routes(mux *http.ServeMux) {
@@ -214,39 +310,38 @@ func (p *Plugin) Routes(mux *http.ServeMux) {
 		go p.Refresh(context.Background())
 		ok(w)
 	})
-	mux.HandleFunc("POST /ui/credentials", func(w http.ResponseWriter, r *http.Request) {
-		var a struct{ AccessID, AccessSecret, Region string }
-		var raw map[string]string
-		if err := read(r, &raw); err != nil {
-			fail(w, http.StatusBadRequest, err)
+	mux.HandleFunc("POST /ui/login", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			UserCode string `json:"user_code"`
+		}
+		if err := read(r, &a); err != nil || strings.TrimSpace(a.UserCode) == "" {
+			fail(w, http.StatusBadRequest, errors.New("the Smart Life user code (the app: Me → ⚙ → Account and Security → User Code)"))
 			return
 		}
-		a.AccessID, a.AccessSecret, a.Region = strings.TrimSpace(raw["access_id"]), strings.TrimSpace(raw["access_secret"]), strings.TrimSpace(raw["region"])
+		if err := p.signIn(strings.TrimSpace(a.UserCode)); err != nil {
+			fail(w, http.StatusBadGateway, fmt.Errorf("no QR code: %w", err))
+			return
+		}
+		ok(w)
+	})
+	mux.HandleFunc("POST /ui/logout", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		s := p.s
+		s.Account = nil
+		p.s, p.cli, p.devices, p.readings, p.login, p.qr, p.err = s, nil, nil, nil, "", "", ""
 		p.mu.Unlock()
-		s.AccessID, s.Region = a.AccessID, firstOf(a.Region, firstOf(s.Region, "eu"))
-		if a.AccessSecret != "" { // empty: the one it has
-			s.AccessSecret = a.AccessSecret
-		}
-		cli, err := p.client(s)
-		if err == nil {
-			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-			err = cli.Check(ctx)
-			cancel()
-		}
-		if err != nil {
-			fail(w, http.StatusBadGateway, fmt.Errorf("not saved: %w", err))
-			return
-		}
 		if err := p.save(s); err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return
 		}
-		p.mu.Lock()
-		p.s, p.cli, p.err = s, cli, ""
-		p.mu.Unlock()
-		go p.Refresh(context.Background())
+		p.Nina.Event("tuya_state", p.State())
+		ok(w)
+	})
+	mux.HandleFunc("POST /ui/devices", func(w http.ResponseWriter, r *http.Request) {
+		if err := p.listDevices(); err != nil {
+			fail(w, http.StatusBadGateway, err)
+			return
+		}
 		ok(w)
 	})
 	mux.HandleFunc("POST /ui/sensors/add", func(w http.ResponseWriter, r *http.Request) {
@@ -264,14 +359,14 @@ func (p *Plugin) Routes(mux *http.ServeMux) {
 		cli, s := p.cli, p.s
 		p.mu.Unlock()
 		if cli == nil {
-			fail(w, http.StatusConflict, errors.New("first the Tuya project's Access ID and Secret"))
+			fail(w, http.StatusConflict, errors.New("first sign in to Smart Life (its user code and the QR code)"))
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		rd, err := cli.Read(ctx, a.ID)
 		cancel()
 		if err != nil {
-			fail(w, http.StatusBadGateway, fmt.Errorf("Tuya does not give %s to this project (is the Smart Life account linked to it?): %w", a.ID, err))
+			fail(w, http.StatusBadGateway, fmt.Errorf("%s: %w", a.ID, err))
 			return
 		}
 		if a.Name == "" {
@@ -331,8 +426,8 @@ func (p *Plugin) Routes(mux *http.ServeMux) {
 			p.Refresh(ctx)
 			st := p.State()
 			ss, _ := st["sensors"].([]map[string]any)
-			if !st["configured"].(bool) {
-				return "no Tuya project set in her settings yet", true
+			if !st["signed_in"].(bool) {
+				return "not signed in to Smart Life in her settings yet", true
 			}
 			if len(ss) == 0 {
 				return "no Tuya sensor added in her settings yet", false
