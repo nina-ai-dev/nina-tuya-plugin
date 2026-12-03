@@ -1,0 +1,10 @@
+{
+  "plugin": "tuya",
+  "title": "Sensors",
+  "_doc": "The tuya plugin's cards (nina-live docs/design/plugin-cards.md): its module web/tuya-card.js defines nina-tuya-card, on her Home page (the readings) and on her Settings (settings: true: the Tuya project and the sensors by device ID). The card calls the plugin's process through her panel (plugin_call) and hears its tuya_state events.",
+  "modules": ["tuya-card.js"],
+  "home": [["nina-tuya-card", {}]],
+  "pages": [],
+  "settings": [["nina-tuya-card", {"settings": true}]],
+  "tools": {"tuya_sensors": "home"}
+}
