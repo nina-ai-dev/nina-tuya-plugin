@@ -57,7 +57,7 @@ class NinaTuyaCard extends Base {
   connectedCallback() {
     if (this.listening) return;
     this.listening = true;
-    stream().addEventListener("ev", (m) => { const e = JSON.parse(m.data); if (e.ev === "tuya_state") this.take(e); });
+    stream().addEventListener("ev", (m) => { const e = JSON.parse(m.data); if (e.ev === "plugin" && e.plugin === "tuya" && e.event === "tuya_state") this.take(e); });
     call("/ui/state").then((r) => { if (r.error) this.root.querySelector(".sm").textContent = "the tuya plugin is not running: " + r.error; });
   }
   take(st) {
