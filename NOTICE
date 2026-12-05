@@ -1,0 +1,11 @@
+nina-tuya-plugin
+Copyright © 2026 ibnHatab. Licensed under the Anti-Capitalist Software License v1.4 (LICENSE), except as below.
+
+tuya/devices.tsv is derived from Home Assistant's Tuya integration (https://github.com/home-assistant/core,
+homeassistant/components/tuya: light.py, switch.py, sensor.py, binary_sensor.py and const.py), Copyright the Home
+Assistant authors, licensed under the Apache License, Version 2.0 (LICENSES/Apache-2.0.txt), and stays under it.
+Changes: its device tables read from the Python source into tab-separated data by tools/ha_tables.py
+(configuration and diagnostic entities other than batteries left out).
+
+The sign-in and request protocol follow Tuya's device sharing SDK (https://github.com/tuya/tuya-device-sharing-sdk,
+MIT License, Copyright Tuya Inc.); its code is not copied here.

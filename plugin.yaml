@@ -4,13 +4,25 @@
 # ID) and on her Home page (the readings).
 name: tuya
 kind: endpoints                 # no Metis domain of its own: its readings are lines in her world, its tool her tasks'
-version: 0.3.1
-line: "your Tuya sensors: temperature, humidity and battery, from your Smart Life account (its user code and a QR code)"
+version: 0.4.0
+line: "your Tuya devices: lights, switches and sensors from your Smart Life account (its user code and a QR code)"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md): her
   wasm: nina-tuya.wasm          # HTTP, JSON, crypto, QR codes and its settings; its release carries nina-tuya.wasm
   mcp: true                     # Nina serves MCP for it from these tools
   tools:
+    - name: tuya_devices
+      description: "The person's Tuya devices now (their Smart Life account): each light, switch and sensor, what it is and its state (on or off and its brightness; temperature, humidity, battery; offline when Tuya's cloud does not reach it). Read only."
+      input_schema: {type: object, properties: {}}
+    - name: tuya_control
+      description: "Turn one of the person's Tuya lights or switches on or off, or set a light's brightness in percent. The device by its name (the person's, like \"bedroom\", or Tuya's, like \"LED_Geiling lights\") or its ID; it answers the device's state after."
+      input_schema:
+        type: object
+        properties:
+          device: {type: string, description: "the device's name or ID"}
+          action: {type: string, enum: ["on", "off", "brightness"]}
+          value: {type: number, description: "brightness in percent (0-100), for action brightness"}
+        required: [device, action]
     - name: tuya_sensors
-      description: "The person's Tuya sensors now: each one's temperature, humidity and battery, as Tuya's cloud last heard it (a battery sensor reports every few minutes). Read only."
+      description: "The person's Tuya devices now (an older name of tuya_devices). Read only."
       input_schema: {type: object, properties: {}}
 web: web/cards.json             # nina-tuya-card: Settings (settings: true) and Home

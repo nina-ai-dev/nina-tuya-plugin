@@ -15,7 +15,6 @@ package tuya
 import (
 	"encoding/base64"
 	"errors"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -73,13 +72,18 @@ func TokenAt(h Host, doc []byte, path string) *Token {
 
 // call is one HTTP request through Nina: the answer's status and body (in answerBuf, until the next call).
 func call(h Host, method, url string, headers ...string) (int, []byte, error) {
-	req := make([]byte, 0, 512)
+	return callBody(h, method, url, "", headers...)
+}
+
+// callBody is call with a body.
+func callBody(h Host, method, url, body string, headers ...string) (int, []byte, error) {
+	req := make([]byte, 0, 512+len(body))
 	req = append(append(append(req, method...), ' '), url...)
 	req = append(req, '\n')
 	for i := 0; i+1 < len(headers); i += 2 {
 		req = append(append(append(append(req, headers[i]...), ": "...), headers[i+1]...), '\n')
 	}
-	req = append(req, '\n')
+	req = append(append(req, '\n'), body...)
 	status, n, err := h.HTTP(req, answerBuf[:])
 	if err != nil {
 		return 0, nil, err
@@ -131,7 +135,7 @@ type Client struct {
 	Saved func(Token) // a renewed token, to keep
 
 	tok   Token
-	specs map[string]map[string]int // device → status code → its scale
+	specs map[string]map[string]Spec // device → data point → its type and range (things.go)
 }
 
 // New is a client for a signed-in account.
@@ -218,6 +222,15 @@ func uuid4(h Host) string {
 // request is one signed, encrypted call: its result (decrypted JSON) and the answer's time (ms). params: name, value,
 // … (strings).
 func (c *Client) request(method, path string, params []string, renewing bool) (result []byte, t int64, err error) {
+	return c.send(method, path, params, nil, renewing)
+}
+
+// requestBody is a request with a JSON body (sealed as its query is: {"encdata": …}).
+func (c *Client) requestBody(method, path string, params []string, body []byte) ([]byte, int64, error) {
+	return c.send(method, path, params, body, false)
+}
+
+func (c *Client) send(method, path string, params []string, body []byte, renewing bool) (result []byte, t int64, err error) {
 	if !renewing {
 		if err := c.renew(); err != nil {
 			return nil, 0, err
@@ -244,16 +257,27 @@ func (c *Client) request(method, path string, params []string, renewing bool) (r
 		query = enc
 		u += "?encdata=" + Escape(enc)
 	}
+	sealed, payload := "", ""
+	if len(body) > 0 {
+		enc, err := Encrypt(h, body, secret)
+		if err != nil {
+			return nil, 0, err
+		}
+		sealed, payload = enc, string(Quote([]byte(`{"encdata":`), enc))+"}"
+	}
 	hs := []string{"X-appKey", ClientID, "X-requestId", rid, "X-sid", "", "X-time",
 		strconv.FormatInt(h.Now().UnixMilli(), 10), "X-token", tok.AccessToken}
-	hs = append(hs, "X-sign", SignRequest(h, hashKey, hs, query, ""))
+	hs = append(hs, "X-sign", SignRequest(h, hashKey, hs, query, sealed))
 	var set []string
 	for i := 0; i+1 < len(hs); i += 2 {
 		if hs[i+1] != "" {
 			set = append(set, hs[i], hs[i+1])
 		}
 	}
-	status, b, err := call(h, method, u, set...)
+	if payload != "" {
+		set = append(set, "Content-Type", "application/json")
+	}
+	status, b, err := callBody(h, method, u, payload, set...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -381,75 +405,17 @@ func (r Reading) AppendJSON(b []byte) []byte {
 	return append(b, '}')
 }
 
-// scales: each status code's scale (value / 10^scale), from the device's specifications (kept).
-func (c *Client) scales(id string) map[string]int {
-	if s, ok := c.specs[id]; ok {
-		return s
-	}
-	r, _, err := c.request("GET", "/v1.1/m/life/"+Escape(id)+"/specifications", nil, false)
-	if err != nil {
-		return nil
-	}
-	out := map[string]int{}
-	for i, n := 0, Count(c.H, r, "status"); i < n; i++ {
-		at := "status." + strconv.Itoa(i) + "."
-		vals := []byte(Str(c.H, r, at+"values")) // a JSON document in a string
-		if s := Str(c.H, vals, "scale"); s != "" {
-			out[Str(c.H, r, at+"code")], _ = strconv.Atoi(s)
-		}
-	}
-	if c.specs == nil {
-		c.specs = map[string]map[string]int{}
-	}
-	c.specs[id] = out
-	return out
-}
-
-// Read is one device's reading: online, its last report, and its temperature, humidity and battery, whatever codes its
-// category uses (va_temperature or temp_current, va_humidity or humidity_value, battery_state or battery_percentage),
-// scaled by its specifications.
+// Read is one device's reading: online, and its temperature, humidity and battery (its entities by Home Assistant's
+// table, scaled by its specifications).
 func (c *Client) Read(id string) (Reading, error) {
-	ds, _, err := c.request("GET", "/v1.0/m/life/ha/devices/detail", []string{"devIds", id}, false)
+	ts, err := c.Things([]string{id})
 	if err != nil {
 		return Reading{ID: id}, err
 	}
-	if Count(c.H, ds, "") == 0 {
+	if len(ts) == 0 {
 		return Reading{ID: id}, errors.New("no device " + id + " in this Smart Life account")
 	}
-	s := func(k string) string { return Str(c.H, ds, "0."+k) }
-	r := Reading{ID: id, Name: s("name"), Online: s("online") == "true", Category: s("category"), Updated: Int(c.H, ds, "0.update_time")}
-	sc := c.scales(id)
-	num := func(code, v string) (float64, bool) {
-		f, err := strconv.ParseFloat(v, 64)
-		if err != nil {
-			return 0, false
-		}
-		scale, known := sc[code]
-		if !known && strings.Contains(code, "temp") && math.Abs(f) > 100 { // no specifications: tenths, as these send
-			scale = 1
-		}
-		return f / math.Pow(10, float64(scale)), true
-	}
-	for i, n := 0, Count(c.H, ds, "0.status"); i < n; i++ {
-		code, v := s("status."+strconv.Itoa(i)+".code"), s("status."+strconv.Itoa(i)+".value")
-		switch code {
-		case "va_temperature", "temp_current":
-			if f, ok := num(code, v); ok {
-				r.Temperature = &f
-			}
-		case "va_humidity", "humidity_value":
-			if f, ok := num(code, v); ok {
-				r.Humidity = &f
-			}
-		case "battery_state":
-			r.Battery = v
-		case "battery_percentage":
-			if f, ok := num(code, v); ok {
-				r.Battery = strconv.FormatFloat(f, 'f', 0, 64) + " %"
-			}
-		}
-	}
-	return r, nil
+	return ts[0].Reading(), nil
 }
 
 // Line is a reading in words, for her world: "office: 21.4 °C, 48 % humidity, battery high (12 min ago)".

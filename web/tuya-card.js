@@ -35,11 +35,12 @@ class NinaTuyaCard extends Base {
       <div class="row in"><button class="ghost logout">Sign out</button><button class="ghost list">Find its devices again</button></div>
       <div class="note msg pm"></div>
       <h4 class="in">Her sensors</h4><div class="sensors in"></div>
+      <h4 class="in th">Devices</h4><div class="things in"></div>
       <h4 class="in dh">In your account</h4><div class="devs in"></div>
       <div class="row in"><input class="did" placeholder="or a device ID (the device → ✎ → Device information → Virtual ID)" spellcheck="false">
         <input class="dname" placeholder="its name" style="flex: .5"><button class="add">Add</button></div>
       <div class="note msg sm"></div>` : `
-      <div class="sensors"></div><div class="note msg sm"></div>`;
+      <div class="sensors"></div><h4 class="th">Devices</h4><div class="things"></div><div class="note msg sm"></div>`;
     const q = (x) => this.root.querySelector(x);
     if (set) {
       q(".login").addEventListener("click", () => this.act(q(".pm"), "asking Tuya for a QR code…", "/ui/login", { user_code: q(".uc").value.trim() }));
@@ -85,6 +86,7 @@ class NinaTuyaCard extends Base {
         row.append(nm, b); devs.append(row);
       }
     }
+    this.things(st);
     box.replaceChildren();
     const ss = st.sensors || [];
     if (!ss.length) { box.innerHTML = `<div class="note">${set ? "none yet: add one from your account" : "no sensor yet (her settings: Tuya sensors)"}</div>`; return; }
@@ -105,4 +107,22 @@ class NinaTuyaCard extends Base {
     }
   }
 }
+// things: every device of the account (Home Assistant's Tuya tables: its lights, switches and sensors), its state, and
+// a light's or switch's on and off
+NinaTuyaCard.prototype.things = function (st) {
+  const q = (x) => this.root.querySelector(x), box = q(".things"), ts = st.things || [];
+  q(".th").style.display = ts.length ? "" : "none";
+  box.replaceChildren();
+  for (const t of ts) {
+    const d = document.createElement("div"); d.className = "s";
+    d.innerHTML = `<div class="n"><b>${esc(t.name)}</b> <span class="h">${esc(t.kinds || "device")}</span>
+      <div class="id">${esc(t.state)}</div></div>`;
+    if (t.on !== undefined && t.online) {
+      const b = document.createElement("button"); b.textContent = t.on ? "Turn off" : "Turn on";
+      b.addEventListener("click", () => this.act(q(".sm"), t.on ? "turning it off…" : "turning it on…", "/ui/control", { id: t.id, action: t.on ? "off" : "on" }));
+      d.append(b);
+    }
+    box.append(d);
+  }
+};
 customElements.define("nina-tuya-card", NinaTuyaCard);

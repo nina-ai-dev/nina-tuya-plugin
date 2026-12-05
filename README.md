@@ -13,6 +13,14 @@ way Home Assistant's Tuya integration signs in, with Home Assistant's app identi
 project. Then the sensors, from your account's devices or by device ID (the sensor → ✎ → Device information →
 Virtual ID). The client is a Go port of Tuya's MIT-licensed tuya-device-sharing-sdk (its crypto checked against it).
 
+**Its devices.** Every device of the account, discovered by Home Assistant's Tuya tables (`tuya/devices.tsv`, made
+from its integration by `tools/ha_tables.py`; NOTICE): per device category, which data points are a light, a switch,
+a sensor or a binary sensor; the device's own specifications give their types, scales and units. A category the
+tables do not know is read by its data points alone. Each device is a line in her world ("light bedroom
+(LED_Geiling lights): on, 40 %"; "sensor kitchen (T & H Sensor 1): 24.6 °C, 43 % humidity, battery high"); her
+tasks get `tuya_devices` and `tuya_control` (on, off, brightness: Tuya's commands, signed and sealed as its SDK
+sends them); its card lists them with on and off.
+
 **How it runs.** Inside Nina's own process, as a WASM module on her plugin contract (nina-live `wasmplug/ABI.md`):
 her HTTP (with TLS), JSON, crypto, QR codes and its settings are hers, so the module carries only its own code —
 216 KB built with TinyGo, and ~21 MB of her memory in a Nina-sized process (it was 11.7 MB and ~110 MB with Go's

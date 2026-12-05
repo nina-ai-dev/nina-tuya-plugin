@@ -1,0 +1,552 @@
+# Home Assistant's Tuya integration (home-assistant/core 3e9ace90a256, homeassistant/components/tuya, Apache-2.0):
+# its tables as data (Apache-2.0: NOTICE, LICENSES/Apache-2.0.txt), by tools/ha_tables.py. category kind codes name brightness color_temp class unit on
+aqcz	sensor	cur_current	current			current		
+aqcz	sensor	cur_power	power			power		
+aqcz	sensor	cur_voltage	voltage			voltage		
+bh	switch	start	start					
+bh	sensor	temp_current	current_temperature			temperature		
+bh	sensor	temp_current_f	current_temperature			temperature		
+bh	sensor	status	status					
+bzyd	light	switch_led						
+bzyd	switch	switch						
+cn	switch	disinfection	disinfection					
+cn	switch	water	water					
+co2bj	sensor	humidity_value	humidity			humidity		
+co2bj	sensor	temp_current	temperature			temperature		
+co2bj	sensor	co2_value	carbon_dioxide			co2		
+co2bj	sensor	ch2o_value	formaldehyde					
+co2bj	sensor	voc_value	voc			volatile_organic_compounds		
+co2bj	sensor	pm25_value	pm25			pm25		
+co2bj	sensor	pm10	pm10			pm10		
+co2bj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+co2bj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+co2bj	sensor	battery_state	battery_state					
+co2bj	sensor	battery_value	battery			battery		
+co2bj	sensor	va_battery	battery			battery		
+co2bj	binary_sensor	co2_state				safety		alarm
+cobj	sensor	co_value	carbon_monoxide			co		
+cobj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+cobj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+cobj	sensor	battery_state	battery_state					
+cobj	sensor	battery_value	battery			battery		
+cobj	sensor	va_battery	battery			battery		
+cobj	binary_sensor	co_state				safety		1
+cobj	binary_sensor	co_status				safety		alarm
+cs	sensor	temp_indoor	temperature			temperature		
+cs	sensor	humidity_indoor	humidity			humidity		
+cwjwq	switch	switch	switch					
+cwjwq	sensor	work_state_e	odor_elimination_status					
+cwjwq	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+cwjwq	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+cwjwq	sensor	battery_state	battery_state					
+cwjwq	sensor	battery_value	battery			battery		
+cwjwq	sensor	va_battery	battery			battery		
+cwwsq	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+cwwsq	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+cwwsq	sensor	battery_state	battery_state					
+cwwsq	sensor	battery_value	battery			battery		
+cwwsq	sensor	va_battery	battery			battery		
+cwwsq	sensor	feed_report	last_amount					
+cwwsq	binary_sensor	feed_state	feeding					feeding
+cwwsq	binary_sensor	charge_state				battery_charging		
+cwysj	switch	switch	power					
+cwysj	sensor	uv_runtime	uv_runtime			duration		
+cwysj	sensor	pump_time	pump_time			duration		
+cwysj	sensor	filter_life	filter_duration			duration		
+cwysj	sensor	water_time	water_time			duration		
+cwysj	sensor	water_level	water_level_state					
+cz	switch	switch_usb1	indexed_usb					
+cz	switch	switch_usb2	indexed_usb					
+cz	switch	switch_usb3	indexed_usb					
+cz	switch	switch_usb4	indexed_usb					
+cz	switch	switch_usb5	indexed_usb					
+cz	switch	switch_usb6	indexed_usb					
+cz	switch	switch	socket					
+cz	sensor	cur_current	current			current		
+cz	sensor	cur_power	power			power		
+cz	sensor	cur_voltage	voltage			voltage		
+cz	sensor	add_ele	total_energy			energy	kWh	
+cz	sensor	pro_add_ele	total_production			energy		
+cz	sensor	all_energy	total_energy			energy		
+dc	light	switch_led		bright_value	temp_value			
+dd	light	switch_led		bright_value	temp_value			
+dghsxj	light	floodlight_switch	Floodlight	floodlight_lightness				
+dghsxj	sensor	sensor_temperature	temperature			temperature		
+dghsxj	sensor	sensor_humidity	humidity			humidity		
+dghsxj	sensor	wireless_electricity	battery			battery		
+dgnbj	sensor	gas_sensor_value	gas					
+dgnbj	sensor	ch4_sensor_value	gas					
+dgnbj	sensor	voc_value	voc			volatile_organic_compounds		
+dgnbj	sensor	pm25_value	pm25			pm25		
+dgnbj	sensor	co_value	carbon_monoxide			co		
+dgnbj	sensor	co2_value	carbon_dioxide			co2		
+dgnbj	sensor	ec_current				conductivity		
+dgnbj	sensor	ch2o_value	formaldehyde					
+dgnbj	sensor	bright_state	luminosity					
+dgnbj	sensor	bright_value	illuminance			illuminance		
+dgnbj	sensor	temp_current	temperature			temperature		
+dgnbj	sensor	humidity_value	humidity			humidity		
+dgnbj	sensor	orp_current	oxydo_reduction_potential					
+dgnbj	sensor	ph_current				ph		
+dgnbj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+dgnbj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+dgnbj	sensor	battery_state	battery_state					
+dgnbj	sensor	battery_value	battery			battery		
+dgnbj	sensor	va_battery	battery			battery		
+dgnbj	binary_sensor	gas_sensor_state				gas		alarm
+dgnbj	binary_sensor	ch4_sensor_state	methane			gas		alarm
+dgnbj	binary_sensor	voc_state	voc			safety		alarm
+dgnbj	binary_sensor	pm25_state	pm25			safety		alarm
+dgnbj	binary_sensor	co_state	carbon_monoxide			safety		alarm
+dgnbj	binary_sensor	co2_state	carbon_dioxide			safety		alarm
+dgnbj	binary_sensor	ch2o_state	formaldehyde			safety		alarm
+dgnbj	binary_sensor	doorcontact_state				door		
+dgnbj	binary_sensor	watersensor_state				moisture		alarm
+dgnbj	binary_sensor	pressure_state	pressure					alarm
+dgnbj	binary_sensor	smoke_sensor_state				smoke		alarm
+dj	light	switch_led		bright_value_v2,bright_value	temp_value_v2,temp_value			
+dj	light	switch_1	indexed_light	bright_value_1				
+dj	switch	switch	plug					
+dlq	switch	switch	switch					
+dlq	sensor	total_forward_energy	total_energy			energy		
+dlq	sensor	add_ele	total_energy			energy	kWh	
+dlq	sensor	forward_energy_total	total_energy			energy		
+dlq	sensor	reverse_energy_total	total_production			energy		
+dlq	sensor	cur_neutral	total_production			energy		
+dlq	sensor	leakage_current	leakage_current			current	mA	
+dlq	sensor	cur_current	current			current		
+dlq	sensor	cur_power	power			power		
+dlq	sensor	cur_voltage	voltage			voltage		
+dr	switch	switch	Power					
+dr	switch	switch_1	Side A Power					
+dr	switch	switch_2	Side B Power					
+dr	switch	preheat	Preheat					
+dr	switch	preheat_1	Side A Preheat					
+dr	switch	preheat_2	Side B Preheat					
+dsd	light	switch_led		bright_value				
+fs	light	light		bright_value	temp_value			
+fs	light	switch_led	indexed_light	bright_value_1				
+fs	sensor	temp_current	temperature			temperature		
+fsd	light	switch_led		bright_value	temp_value			
+fsd	light	light						
+fwd	light	switch_led		bright_value	temp_value			
+ggq	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+ggq	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+ggq	sensor	battery_state	battery_state					
+ggq	sensor	battery_value	battery			battery		
+ggq	sensor	va_battery	battery			battery		
+gyd	light	switch_led		bright_value	temp_value			
+hcdd	light	switch_led		bright_value	temp_value			
+hjjcy	sensor	air_quality_index	air_quality_index					
+hjjcy	sensor	temp_current	temperature			temperature		
+hjjcy	sensor	humidity_value	humidity			humidity		
+hjjcy	sensor	co2_value	carbon_dioxide			co2		
+hjjcy	sensor	ch2o_value	formaldehyde					
+hjjcy	sensor	voc_value	voc			volatile_organic_compounds		
+hjjcy	sensor	pm25_value	pm25			pm25		
+hjjcy	sensor	pm10	pm10			pm10		
+hjjcy	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+hjjcy	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+hjjcy	sensor	battery_state	battery_state					
+hjjcy	sensor	battery_value	battery			battery		
+hjjcy	sensor	va_battery	battery			battery		
+hps	binary_sensor	presence_state				occupancy		{'presence', 'small_move', 'large_move', 'peaceful'}
+hps	binary_sensor	drop_state	fall					drop
+hwsb	switch	switch						
+hwsb	sensor	cur_power				power		
+hwsb	sensor	speed_current	pump_speed					
+hwsb	sensor	flow_rate				volume_flow_rate		
+hwsb	sensor	add_ele	total_energy			energy		
+hxd	light	switch_led	light	bright_value_v2,bright_value				
+hxd	switch	switch_1	radio					
+hxd	switch	switch_6	sleep_aid					
+jqbj	sensor	co2_value	carbon_dioxide			co2		
+jqbj	sensor	voc_value	voc			volatile_organic_compounds		
+jqbj	sensor	pm25_value	pm25			pm25		
+jqbj	sensor	va_humidity	humidity			humidity		
+jqbj	sensor	va_temperature	temperature			temperature		
+jqbj	sensor	ch2o_value	formaldehyde					
+jqbj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+jqbj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+jqbj	sensor	battery_state	battery_state					
+jqbj	sensor	battery_value	battery			battery		
+jqbj	sensor	va_battery	battery			battery		
+jqbj	binary_sensor	ch2o_state				safety		alarm
+jsq	light	switch_led		bright_value				
+jsq	sensor	humidity_current	humidity			humidity		
+jsq	sensor	temp_current	temperature			temperature		
+jsq	sensor	temp_current_f	temperature			temperature		
+jwbj	sensor	ch4_sensor_value	methane					
+jwbj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+jwbj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+jwbj	sensor	battery_state	battery_state					
+jwbj	sensor	battery_value	battery			battery		
+jwbj	sensor	va_battery	battery			battery		
+jwbj	binary_sensor	ch4_sensor_state				gas		alarm
+kg	switch	switch_usb1	indexed_usb					
+kg	switch	switch_usb2	indexed_usb					
+kg	switch	switch_usb3	indexed_usb					
+kg	switch	switch_usb4	indexed_usb					
+kg	switch	switch_usb5	indexed_usb					
+kg	switch	switch_usb6	indexed_usb					
+kg	switch	switch	switch					
+kg	sensor	cur_current	current			current		
+kg	sensor	cur_power	power			power		
+kg	sensor	cur_voltage	voltage			voltage		
+kg	sensor	add_ele	total_energy			energy	kWh	
+kg	sensor	pro_add_ele	total_production			energy		
+kj	switch	switch	power					
+kj	sensor	pm25	pm25			pm25		
+kj	sensor	temp	temperature			temperature		
+kj	sensor	humidity	humidity			humidity		
+kj	sensor	tvoc	total_volatile_organic_compound			volatile_organic_compounds		
+kj	sensor	eco2	concentration_carbon_dioxide			co2		
+kj	sensor	air_quality	air_quality					
+ks	switch	anion	ionizer					
+kt	switch	mode_eco	eco_mode					
+kt	switch	sleep	sleep					
+ldcg	sensor	bright_state	luminosity					
+ldcg	sensor	bright_value	illuminance			illuminance		
+ldcg	sensor	temp_current	temperature			temperature		
+ldcg	sensor	humidity_value	humidity			humidity		
+ldcg	sensor	co2_value	carbon_dioxide			co2		
+ldcg	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+ldcg	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+ldcg	sensor	battery_state	battery_state					
+ldcg	sensor	battery_value	battery			battery		
+ldcg	sensor	va_battery	battery			battery		
+mbd	light	switch_led		bright_value				
+mc	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+mc	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+mc	sensor	battery_state	battery_state					
+mc	sensor	battery_value	battery			battery		
+mc	sensor	va_battery	battery			battery		
+mc	binary_sensor	status				door		{'open', 'opened'}
+mcs	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+mcs	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+mcs	sensor	battery_state	battery_state					
+mcs	sensor	battery_value	battery			battery		
+mcs	sensor	va_battery	battery			battery		
+mcs	binary_sensor	doorcontact_state				door		
+mcs	binary_sensor	switch				door		
+mjj	sensor	countdown_left	countdown_end			timestamp		
+mk	binary_sensor	closed_opened_kit				lock		{'AQAB'}
+msp	sensor	cat_weight	cat_weight			weight		
+msp	sensor	excretion_time_day	excretion_time_day			duration		
+msp	sensor	excretion_times_day	excretion_times_day					
+msp	sensor	status	cat_litter_box_status					
+mzj	sensor	temp_current	current_temperature			temperature		
+mzj	sensor	status	sous_vide_status					
+mzj	sensor	remain_time	remaining_time				min	
+ntq	sensor	inlet_temp	inlet_temperature			temperature		
+ntq	sensor	outlet_temp	outlet_temperature			temperature		
+pc	switch	switch_usb1	indexed_usb					
+pc	switch	switch_usb2	indexed_usb					
+pc	switch	switch_usb3	indexed_usb					
+pc	switch	switch_usb4	indexed_usb					
+pc	switch	switch_usb5	indexed_usb					
+pc	switch	switch_usb6	indexed_usb					
+pc	switch	switch	socket					
+pc	sensor	cur_current	current			current		
+pc	sensor	cur_power	power			power		
+pc	sensor	cur_voltage	voltage			voltage		
+pc	sensor	add_ele	total_energy			energy	kWh	
+pc	sensor	pro_add_ele	total_production			energy		
+pir	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+pir	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+pir	sensor	battery_state	battery_state					
+pir	sensor	battery_value	battery			battery		
+pir	sensor	va_battery	battery			battery		
+pir	binary_sensor	pir				motion		pir
+pm2.5	sensor	pm25_value	pm25			pm25		
+pm2.5	sensor	ch2o_value	formaldehyde					
+pm2.5	sensor	voc_value	voc			volatile_organic_compounds		
+pm2.5	sensor	temp_current	temperature			temperature		
+pm2.5	sensor	co2_value	carbon_dioxide			co2		
+pm2.5	sensor	humidity_value	humidity			humidity		
+pm2.5	sensor	pm1	pm1			pm1		
+pm2.5	sensor	pm10	pm10			pm10		
+pm2.5	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+pm2.5	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+pm2.5	sensor	battery_state	battery_state					
+pm2.5	sensor	battery_value	battery			battery		
+pm2.5	sensor	va_battery	battery			battery		
+pm2.5	binary_sensor	pm25_state				safety		alarm
+qccdz	switch	switch	switch					
+qccdz	sensor	work_state	charger_status					
+qccdz	sensor	forward_energy_total	total_energy			energy		
+qccdz	sensor	charge_energy_once	session_energy			energy		
+qccdz	sensor	power_total	total_power			power		
+qccdz	sensor	cur_current	current			current		
+qccdz	sensor	cur_voltage	voltage			voltage		
+qjdcz	light	switch_led		bright_value				
+qjdcz	switch	switch_1	switch					
+qn	sensor	work_power	power			power		
+qxj	switch	switch	switch					
+qxj	sensor	va_temperature	temperature			temperature		
+qxj	sensor	temp_current	temperature			temperature		
+qxj	sensor	temp_current_external	temperature_external			temperature		
+qxj	sensor	temp_current_external_1	indexed_temperature_external			temperature		
+qxj	sensor	temp_current_external_2	indexed_temperature_external			temperature		
+qxj	sensor	temp_current_external_3	indexed_temperature_external			temperature		
+qxj	sensor	va_humidity	humidity			humidity		
+qxj	sensor	humidity_value	humidity			humidity		
+qxj	sensor	humidity_outdoor	humidity_outdoor			humidity		
+qxj	sensor	humidity_outdoor_1	indexed_humidity_outdoor			humidity		
+qxj	sensor	humidity_outdoor_2	indexed_humidity_outdoor			humidity		
+qxj	sensor	humidity_outdoor_3	indexed_humidity_outdoor			humidity		
+qxj	sensor	atmospheric_pressture	air_pressure			pressure		
+qxj	sensor	bright_value	illuminance			illuminance		
+qxj	sensor	windspeed_avg				wind_speed		
+qxj	sensor	rain_24h	precipitation_today			precipitation		
+qxj	sensor	rain_rate	precipitation_intensity			precipitation_intensity		
+qxj	sensor	uv_index	uv_index					
+qxj	sensor	wind_direct	wind_direction			wind_direction		
+qxj	sensor	dew_point_temp	dew_point_temperature			temperature		
+qxj	sensor	feellike_temp	feels_like_temperature			temperature		
+qxj	sensor	heat_index	heat_index_temperature			temperature		
+qxj	sensor	windchill_index	wind_chill_index_temperature			temperature		
+qxj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+qxj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+qxj	sensor	battery_state	battery_state					
+qxj	sensor	battery_value	battery			battery		
+qxj	sensor	va_battery	battery			battery		
+rqbj	sensor	gas_sensor_value	gas					
+rqbj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+rqbj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+rqbj	sensor	battery_state	battery_state					
+rqbj	sensor	battery_value	battery			battery		
+rqbj	sensor	va_battery	battery			battery		
+rqbj	binary_sensor	gas_sensor_status				gas		alarm
+rqbj	binary_sensor	gas_sensor_state				gas		1
+sd	sensor	clean_area	cleaning_area					
+sd	sensor	clean_time	cleaning_time					
+sd	sensor	total_clean_area	total_cleaning_area					
+sd	sensor	total_clean_time	total_cleaning_time					
+sd	sensor	total_clean_count	total_cleaning_times					
+sd	sensor	duster_cloth	duster_cloth_life					
+sd	sensor	edge_brush	side_brush_life					
+sd	sensor	filter	filter_life					
+sd	sensor	roll_brush	rolling_brush_life					
+sd	sensor	electricity_left	battery			battery		
+sfkzq	sensor	water_once	water_once			water		
+sfkzq	sensor	water_total	water_total			water		
+sfkzq	sensor	sensor_temperature	temperature			temperature		
+sfkzq	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+sfkzq	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+sfkzq	sensor	battery_state	battery_state					
+sfkzq	sensor	battery_value	battery			battery		
+sfkzq	sensor	va_battery	battery			battery		
+sgbj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+sgbj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+sgbj	sensor	battery_state	battery_state					
+sgbj	sensor	battery_value	battery			battery		
+sgbj	sensor	va_battery	battery			battery		
+sgbj	binary_sensor	charge_state				battery_charging		
+sj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+sj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+sj	sensor	battery_state	battery_state					
+sj	sensor	battery_value	battery			battery		
+sj	sensor	va_battery	battery			battery		
+sj	binary_sensor	watersensor_state				moisture		{'1', 'alarm'}
+sos	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+sos	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+sos	sensor	battery_state	battery_state					
+sos	sensor	battery_value	battery			battery		
+sos	sensor	va_battery	battery			battery		
+sos	binary_sensor	sos_state				safety		
+sp	light	floodlight_switch	Floodlight	floodlight_lightness				
+sp	sensor	sensor_temperature	temperature			temperature		
+sp	sensor	sensor_humidity	humidity			humidity		
+sp	sensor	wireless_electricity	battery			battery		
+sp	sensor	feed_report	last_amount					
+sp	sensor	food_storage_status	food_level					
+sp	binary_sensor	feed_block_status	feed_blocked			problem		
+sp	binary_sensor	feed_stuck_status	food_stuck			problem		
+swtz	sensor	temp_current	temperature			temperature		
+swtz	sensor	temp_current_2	indexed_temperature			temperature		
+swtz	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+swtz	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+swtz	sensor	battery_state	battery_state					
+swtz	sensor	battery_value	battery			battery		
+swtz	sensor	va_battery	battery			battery		
+sz	light	light	light	bright_value				
+sz	switch	switch	power					
+sz	switch	pump	pump					
+sz	sensor	temp_current	temperature			temperature		
+sz	sensor	humidity_current	humidity			humidity		
+szjcy	sensor	tds_in	total_dissolved_solids					
+szjcy	sensor	temp_current	temperature			temperature		
+szjcy	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+szjcy	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+szjcy	sensor	battery_state	battery_state					
+szjcy	sensor	battery_value	battery			battery		
+szjcy	sensor	va_battery	battery			battery		
+szjqr	switch	switch	switch					
+szjqr	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+szjqr	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+szjqr	sensor	battery_state	battery_state					
+szjqr	sensor	battery_value	battery			battery		
+szjqr	sensor	va_battery	battery			battery		
+tdq	light	switch_led	light	bright_value_v2,bright_value				
+tdq	light	switch_led_1	indexed_light	bright_value_1				
+tdq	light	switch_led_2	indexed_light	bright_value_2				
+tdq	switch	switch_1	indexed_switch					
+tdq	switch	switch_2	indexed_switch					
+tdq	switch	switch_3	indexed_switch					
+tdq	switch	switch_4	indexed_switch					
+tdq	switch	switch_5	indexed_switch					
+tdq	switch	switch_6	indexed_switch					
+tdq	sensor	cur_current	current			current		
+tdq	sensor	cur_power	power			power		
+tdq	sensor	cur_voltage	voltage			voltage		
+tdq	sensor	add_ele	total_energy			energy		
+tdq	sensor	va_temperature	temperature			temperature		
+tdq	sensor	temp_current	temperature			temperature		
+tdq	sensor	va_humidity	humidity			humidity		
+tdq	sensor	humidity_value	humidity			humidity		
+tdq	sensor	bright_value	illuminance			illuminance		
+tdq	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+tdq	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+tdq	sensor	battery_state	battery_state					
+tdq	sensor	battery_value	battery			battery		
+tdq	sensor	va_battery	battery			battery		
+tgkg	light	switch_led_1	indexed_light	bright_value_1				
+tgkg	light	switch_led_2	indexed_light	bright_value_2				
+tgkg	light	switch_led_3	indexed_light	bright_value_3				
+tgq	light	switch_led	light	bright_value_v2,bright_value				
+tgq	light	switch_led_1	indexed_light	bright_value_1				
+tgq	light	switch_led_2	indexed_light	bright_value_2				
+tyd	light	switch_led		bright_value	temp_value			
+tyndj	light	switch_led		bright_value	temp_value			
+tyndj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+tyndj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+tyndj	sensor	battery_state	battery_state					
+tyndj	sensor	battery_value	battery			battery		
+tyndj	sensor	va_battery	battery			battery		
+voc	sensor	co2_value	carbon_dioxide			co2		
+voc	sensor	pm25_value	pm25			pm25		
+voc	sensor	ch2o_value	formaldehyde					
+voc	sensor	humidity_value	humidity			humidity		
+voc	sensor	temp_current	temperature			temperature		
+voc	sensor	voc_value	voc			volatile_organic_compounds		
+voc	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+voc	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+voc	sensor	battery_state	battery_state					
+voc	sensor	battery_value	battery			battery		
+voc	sensor	va_battery	battery			battery		
+voc	binary_sensor	voc_state				safety		alarm
+wg2	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+wg2	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+wg2	sensor	battery_state	battery_state					
+wg2	sensor	battery_value	battery			battery		
+wg2	sensor	va_battery	battery			battery		
+wg2	binary_sensor	charge_state				battery_charging		
+wk	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+wk	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+wk	sensor	battery_state	battery_state					
+wk	sensor	battery_value	battery			battery		
+wk	sensor	va_battery	battery			battery		
+wk	binary_sensor	valve_state	valve					open
+wkcz	sensor	humidity_value	humidity			humidity		
+wkcz	sensor	temp_current	temperature			temperature		
+wkcz	sensor	cur_current	current			current		
+wkcz	sensor	cur_power	power			power		
+wkcz	sensor	cur_voltage	voltage			voltage		
+wkf	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+wkf	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+wkf	sensor	battery_state	battery_state					
+wkf	sensor	battery_value	battery			battery		
+wkf	sensor	va_battery	battery			battery		
+wkf	binary_sensor	window_state				window		opened
+wnykq	switch	switch						
+wnykq	sensor	va_temperature	temperature			temperature		
+wnykq	sensor	va_humidity	humidity			humidity		
+wsdcg	switch	switch	switch					
+wsdcg	sensor	va_temperature	temperature			temperature		
+wsdcg	sensor	ext_temp	temperature_external			temperature		
+wsdcg	sensor	temp_current	temperature			temperature		
+wsdcg	sensor	va_humidity	humidity			humidity		
+wsdcg	sensor	humidity_value	humidity			humidity		
+wsdcg	sensor	bright_value	illuminance			illuminance		
+wsdcg	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+wsdcg	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+wsdcg	sensor	battery_state	battery_state					
+wsdcg	sensor	battery_value	battery			battery		
+wsdcg	sensor	va_battery	battery			battery		
+wxkg	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+wxkg	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+wxkg	sensor	battery_state	battery_state					
+wxkg	sensor	battery_value	battery			battery		
+wxkg	sensor	va_battery	battery			battery		
+xdd	light	switch_led		bright_value	temp_value			
+xdd	light	switch_night_light	night_light					
+xnyjcn	sensor	current_soc	battery_soc			battery		
+xnyjcn	sensor	pv_power_total	total_pv_power			power		
+xnyjcn	sensor	pv_power_channel_1	pv_channel_power			power		
+xnyjcn	sensor	pv_power_channel_2	pv_channel_power			power		
+xnyjcn	sensor	battery_power	battery_power			power		
+xnyjcn	sensor	inverter_output_power	inverter_output_power			power		
+xnyjcn	sensor	cumulative_energy_generated_pv	lifetime_pv_energy			energy		
+xnyjcn	sensor	cumulative_energy_output_inv	lifetime_inverter_output_energy			energy		
+xnyjcn	sensor	cumulative_energy_discharged	lifetime_battery_discharge_energy			energy		
+xnyjcn	sensor	cumulative_energy_charged	lifetime_battery_charge_energy			energy		
+xnyjcn	sensor	cuml_e_export_offgrid1	lifetime_offgrid_port_energy			energy		
+xxj	switch	switch	power					
+xxj	switch	switch_spray	spray					
+ykq	light	switch_controller		bright_controller	temp_controller			
+ylcg	sensor	pressure_value				pressure		
+ylcg	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+ylcg	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+ylcg	sensor	battery_state	battery_state					
+ylcg	sensor	battery_value	battery			battery		
+ylcg	sensor	va_battery	battery			battery		
+ylcg	binary_sensor	pressure_state						alarm
+ywbj	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+ywbj	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+ywbj	sensor	battery_state	battery_state					
+ywbj	sensor	battery_value	battery			battery		
+ywbj	sensor	va_battery	battery			battery		
+ywbj	binary_sensor	smoke_sensor_status				smoke		alarm
+ywbj	binary_sensor	smoke_sensor_state				smoke		{'1', 'alarm'}
+ywcgq	sensor	liquid_state	liquid_state					
+ywcgq	sensor	liquid_depth	depth			distance		
+ywcgq	sensor	liquid_level_percent	liquid_level					
+zd	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+zd	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+zd	sensor	battery_state	battery_state					
+zd	sensor	battery_value	battery			battery		
+zd	sensor	va_battery	battery			battery		
+zd	binary_sensor	f'{DPCode.SHOCK_STATE}_vibration'				vibration		vibration
+zd	binary_sensor	f'{DPCode.SHOCK_STATE}_drop'	drop					drop
+zd	binary_sensor	f'{DPCode.SHOCK_STATE}_tilt'	tilt					tilt
+zndb	switch	switch	switch					
+zndb	sensor	forward_energy_total	total_energy			energy		
+zndb	sensor	reverse_energy_total	total_production			energy		
+zndb	sensor	power_total	total_power			power		
+zndb	sensor	f'{DPCode.TOTAL_POWER}power'	total_power			power		
+zndb	sensor	cur_current	current			current		
+zndb	sensor	cur_voltage	voltage			voltage		
+znjdq	switch	switch_1	indexed_switch					
+znjdq	sensor	cur_current	current			current		
+znjdq	sensor	cur_power	power			power		
+znjdq	sensor	cur_voltage	voltage			voltage		
+znjdq	sensor	add_ele	total_energy			energy	kWh	
+znjxs	switch	switch	switch					
+znnbq	sensor	reverse_energy_total	total_energy			energy		
+znnbq	sensor	power_total	power			power	W	
+znnbq	sensor	temp_current	temperature			temperature		
+znrb	switch	switch	switch					
+znrb	sensor	compressor_strength	compressor_strength					
+znrb	sensor	temp_around	outside_temperature			temperature		
+znrb	sensor	temp_coiler	coil_temperature			temperature		
+znrb	sensor	temp_current	temperature			temperature		
+znrb	sensor	temp_effluent	flow_temperature			temperature		
+znrb	sensor	temp_venting	heat_exchanger_temperature			temperature		
+zwjcy	sensor	temp_current	temperature			temperature		
+zwjcy	sensor	humidity	humidity			humidity		
+zwjcy	sensor	battery_percentage	battery			battery	UnitOfRatio.PERCENTAGE	
+zwjcy	sensor	battery	battery			battery	UnitOfRatio.PERCENTAGE	
+zwjcy	sensor	battery_state	battery_state					
+zwjcy	sensor	battery_value	battery			battery		
+zwjcy	sensor	va_battery	battery			battery		

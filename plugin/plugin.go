@@ -11,7 +11,11 @@
 //   - Tick, every second: a sign-in in progress asked about every two seconds (three minutes at most), and every five
 //     minutes each sensor's reading into her world ("sensor office: 21.4 °C, 48 % humidity, battery high (12 min ago)")
 //     and to her screens;
-//   - Tool tuya_sensors for her tasks: the readings now.
+//   - Tools for her tasks: tuya_devices (every device of the account now, in words), tuya_control (a light or switch
+//     on, off, or its brightness).
+//
+// Every device of the account is discovered by Home Assistant's Tuya tables (tuya/things.go): its lights, switches,
+// sensors and binary sensors, each read and said in her world ("light bedroom (LED_Geiling lights): on, 40 %").
 //
 // Its settings are Nina's to keep (config_get, config_set: mode 600): the account's sign-in (tokens, renewed here) and
 // the sensors by device ID (as Smart Life shows it: the device's Virtual ID) with the person's name for each.
@@ -49,6 +53,8 @@ type Plugin struct {
 	until, nextPoll  time.Time
 	nextRead         time.Time
 	devices          []tuya.Device // the account's, as last listed (nil: not yet)
+	listed           time.Time     // when
+	things           []tuya.Thing  // every device of the account now: its entities and state (tuya/things.go)
 }
 
 var cfgBuf [64 << 10]byte
@@ -140,6 +146,25 @@ func (p *Plugin) State() []byte {
 	if p.login == "waiting" && p.qr != "" {
 		b = tuya.Quote(append(b, `,"qr":`...), p.qr)
 	}
+	b = append(b, `,"things":[`...)
+	for i, t := range p.things {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = tuya.Quote(append(b, `{"id":`...), t.ID)
+		b = tuya.Quote(append(b, `,"name":`...), p.label(t))
+		b = tuya.Quote(append(b, `,"category":`...), t.Category)
+		b = tuya.Quote(append(b, `,"kinds":`...), t.Kinds())
+		b = tuya.Quote(append(b, `,"state":`...), t.State())
+		b = strconv.AppendBool(append(b, `,"online":`...), t.Online)
+		if e := actuator(t); e != nil {
+			b = strconv.AppendBool(append(b, `,"on":`...), t.IsOn(*e))
+			_, dim := t.Brightness(*e)
+			b = strconv.AppendBool(append(b, `,"dims":`...), dim)
+		}
+		b = append(b, '}')
+	}
+	b = append(b, ']')
 	if p.devices != nil {
 		b = append(b, `,"devices":[`...)
 		for i, d := range p.devices {
@@ -202,23 +227,182 @@ func (p *Plugin) Tick(now time.Time) {
 	}
 }
 
-// refresh reads every sensor, tells her world each one's line and her screens the state.
+// refresh reads every device of the account (listed again every half hour), tells her world each one's line and her
+// screens the state; the person's named devices (their sensors) keep their readings for her card.
 func (p *Plugin) refresh() {
 	if p.cli != nil {
+		now := p.H.Now()
+		if p.devices == nil || now.Sub(p.listed) > 30*time.Minute {
+			if err := p.list(); err != nil {
+				p.H.Log("its devices: " + err.Error())
+			}
+		}
+		var ids []string
+		for _, d := range p.devices {
+			ids = append(ids, d.ID)
+		}
+		for _, s := range p.sensors {
+			if !slices.Contains(ids, s.ID) {
+				ids = append(ids, s.ID)
+			}
+		}
+		things, err := p.cli.Things(ids)
+		if err != nil {
+			p.H.Log("reading its devices: " + err.Error())
+		} else {
+			p.things = things
+		}
 		got, errs := map[string]tuya.Reading{}, map[string]string{}
 		for _, s := range p.sensors {
-			r, err := p.cli.Read(s.ID)
-			if err != nil {
+			if t, ok := p.thing(s.ID); ok {
+				got[s.ID] = t.Reading()
+			} else if err != nil {
 				errs[s.ID] = err.Error()
-				p.H.Log(s.Name + " (" + s.ID + "): " + err.Error())
-				continue
+			} else {
+				errs[s.ID] = "not in this Smart Life account"
 			}
-			got[s.ID] = r
-			p.observe("tuya_"+s.ID, "sensor "+tuya.Line(s.Name, r, p.H.Now()))
 		}
 		p.readings, p.errs = got, errs
+		for _, t := range p.things {
+			p.observe("tuya_"+t.ID, p.line(t))
+		}
 	}
 	p.event()
+}
+
+func (p *Plugin) thing(id string) (tuya.Thing, bool) {
+	for _, t := range p.things {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return tuya.Thing{}, false
+}
+
+// label is a device's name: the person's for it ("bedroom") with Tuya's ("LED_Geiling lights"), or Tuya's alone.
+func (p *Plugin) label(t tuya.Thing) string {
+	for _, s := range p.sensors {
+		if s.ID == t.ID && s.Name != "" && s.Name != t.Name {
+			return s.Name + " (" + t.Name + ")"
+		}
+	}
+	return t.Name
+}
+
+// line is a device for her world: "light bedroom (LED_Geiling lights): on, 40 %", "sensor kitchen (T & H Sensor 1):
+// 24.6 °C, 43 % humidity, battery high".
+func (p *Plugin) line(t tuya.Thing) string {
+	return firstOf(t.Kinds(), "device") + " " + p.label(t) + ": " + t.State()
+}
+
+func firstOf(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// list: the account's devices (no event).
+func (p *Plugin) list() error {
+	ds, err := p.cli.Devices()
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(ds, func(a, b tuya.Device) int { return strings.Compare(a.Name, b.Name) })
+	p.devices, p.listed = ds, p.H.Now()
+	return nil
+}
+
+// find is the device a person names: its ID, the person's name for it, or Tuya's (exact, then a part of it); among
+// several, one with a light or switch when wanted.
+func (p *Plugin) find(name string, control bool) (tuya.Thing, bool) {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "" {
+		return tuya.Thing{}, false
+	}
+	for _, exact := range []bool{true, false} {
+		var hits []tuya.Thing
+		for _, t := range p.things {
+			for _, w := range []string{t.ID, t.Name, p.label(t)} {
+				w = strings.ToLower(w)
+				if w == n || !exact && strings.Contains(w, n) {
+					hits = append(hits, t)
+					break
+				}
+			}
+		}
+		for _, t := range hits {
+			if !control || actuator(t) != nil {
+				return t, true
+			}
+		}
+		if len(hits) > 0 {
+			return hits[0], true
+		}
+	}
+	return tuya.Thing{}, false
+}
+
+// actuator: a device's first light or switch (nil: none).
+func actuator(t tuya.Thing) *tuya.Entity {
+	for i, e := range t.Entities {
+		if e.Kind == "light" || e.Kind == "switch" {
+			return &t.Entities[i]
+		}
+	}
+	return nil
+}
+
+// control turns a device on or off, or sets its brightness (percent): its state after, in words.
+func (p *Plugin) control(device, action, value string) (string, error) {
+	if p.cli == nil {
+		return "", errors.New("not signed in to Smart Life in her settings yet")
+	}
+	if p.things == nil {
+		p.refresh()
+	}
+	t, ok := p.find(device, true)
+	if !ok {
+		return "", errors.New("no Tuya device called " + strconv.Quote(device))
+	}
+	e := actuator(t)
+	if e == nil {
+		return "", errors.New(p.label(t) + " is a " + firstOf(t.Kinds(), "device") + ": nothing to switch")
+	}
+	if !t.Online {
+		return "", errors.New(p.label(t) + " is offline: Tuya's cloud does not reach it (its power or its Wi-Fi)")
+	}
+	var err error
+	switch strings.ToLower(action) {
+	case "on":
+		err = p.cli.Switch(t, *e, true)
+	case "off":
+		err = p.cli.Switch(t, *e, false)
+	case "brightness", "dim":
+		pct, perr := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(value), "%"))
+		if perr != nil {
+			return "", errors.New("its brightness in percent (0-100)")
+		}
+		err = p.cli.SetBrightness(t, *e, pct)
+	default:
+		return "", errors.New("on, off or brightness")
+	}
+	if err != nil {
+		return "", err
+	}
+	if ts, err := p.cli.Things([]string{t.ID}); err == nil && len(ts) == 1 { // what it is now
+		for i := range p.things {
+			if p.things[i].ID == t.ID {
+				p.things[i] = ts[0]
+			}
+		}
+		t = ts[0]
+		p.observe("tuya_"+t.ID, p.line(t))
+		p.event()
+	}
+	return p.label(t) + ": " + t.State(), nil
 }
 
 // listDevices: the account's devices, for her card to pick sensors from.
@@ -226,37 +410,34 @@ func (p *Plugin) listDevices() error {
 	if p.cli == nil {
 		return errors.New("not signed in to Smart Life yet")
 	}
-	ds, err := p.cli.Devices()
-	if err != nil {
+	if err := p.list(); err != nil {
 		return err
 	}
-	slices.SortStableFunc(ds, func(a, b tuya.Device) int { return strings.Compare(a.Name, b.Name) })
-	p.devices = ds
 	p.event()
 	return nil
 }
 
-// Tool is one of its tools for her tasks: tuya_sensors.
+// Tool is one of its tools for her tasks: tuya_devices (and its old name tuya_sensors), tuya_control.
 func (p *Plugin) Tool(name string, args []byte) (string, error) {
-	if name != "tuya_sensors" {
-		return "", errors.New("no tool " + name)
-	}
-	p.refresh()
-	if p.cli == nil {
-		return "", errors.New("not signed in to Smart Life in her settings yet")
-	}
-	if len(p.sensors) == 0 {
-		return "no Tuya sensor added in her settings yet", nil
-	}
-	var lines []string
-	for _, s := range p.sensors {
-		if r, ok := p.readings[s.ID]; ok {
-			lines = append(lines, tuya.Line(s.Name, r, p.H.Now()))
-		} else {
-			lines = append(lines, s.Name+": not read ("+p.errs[s.ID]+")")
+	arg := func(k string) string { return strings.TrimSpace(tuya.Str(p.H, args, k)) }
+	switch name {
+	case "tuya_devices", "tuya_sensors":
+		p.refresh()
+		if p.cli == nil {
+			return "", errors.New("not signed in to Smart Life in her settings yet")
 		}
+		if len(p.things) == 0 {
+			return "no Tuya device in this Smart Life account", nil
+		}
+		var lines []string
+		for _, t := range p.things {
+			lines = append(lines, p.line(t))
+		}
+		return strings.Join(lines, "\n"), nil
+	case "tuya_control":
+		return p.control(arg("device"), arg("action"), arg("value"))
 	}
-	return strings.Join(lines, "\n"), nil
+	return "", errors.New("no tool " + name)
 }
 
 func deviceID(s string) bool {
@@ -344,6 +525,11 @@ func (p *Plugin) UI(method, path string, body []byte) (int, []byte) {
 			return fail(500, err.Error())
 		}
 		p.err, p.nextRead = "", p.H.Now()
+	case "/ui/control":
+		if _, err := p.control(arg("id"), arg("action"), arg("value")); err != nil {
+			return fail(502, err.Error())
+		}
+		p.err = ""
 	case "/ui/sensors/remove":
 		id := arg("id")
 		p.sensors = slices.DeleteFunc(p.sensors, func(x Sensor) bool { return x.ID == id })
