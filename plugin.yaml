@@ -4,9 +4,9 @@
 # ID) and on her Home page (the readings).
 name: tuya
 kind: endpoints                 # no Metis domain of its own: its readings are lines in her world, its tool her tasks'
-version: 0.1.0
+version: 0.2.0
 line: "your Tuya sensors: temperature, humidity and battery, from your Smart Life account (its user code and a QR code)"
-process:                        # its own process (cmd/nina-tuya), started by Nina from her plugin store: its release
-  exec: nina-tuya               # carries nina-tuya-<os>-<arch>
+module:                         # its code as a WASM module in Nina's own process (nina-live app/modules.go): no process,
+  wasm: nina-tuya.wasm          # no port; its release carries nina-tuya.wasm, the same file for every machine
   mcp: true                     # tuya_sensors for her tasks
 web: web/cards.json             # nina-tuya-card: Settings (settings: true) and Home

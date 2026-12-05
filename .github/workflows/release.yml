@@ -1,6 +1,5 @@
-# A tag v*: the plugin's process binaries, attached to the tag's release. Nina's plugin store takes the one for its
-# machine (nina-live market: nina-tuya-<os>-<arch>, as plugin.yaml's process.exec). Static (CGO off): it runs in her
-# persona's container from the mounted store, whatever the container has.
+# A tag v*: the plugin's WASM module, attached to the tag's release. Nina's plugin store takes it (nina-live market:
+# plugin.yaml's module.wasm, nina-tuya.wasm, the same file for every machine) and loads it into her process.
 name: release
 on:
   push:
@@ -8,7 +7,7 @@ on:
 permissions:
   contents: write
 jobs:
-  binaries:
+  module:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,12 +19,10 @@ jobs:
       - name: build
         run: |
           mkdir dist
-          for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o dist/nina-tuya-linux-$arch ./cmd/nina-tuya
-          done
+          GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -trimpath -ldflags "-s -w" -o dist/nina-tuya.wasm ./cmd/nina-tuya
           v=$(sed -n 's/^version: *//p' plugin.yaml)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "plugin.yaml's version $v is not the tag $GITHUB_REF_NAME"; exit 1; }
       - name: release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "nina-tuya, the plugin's own process (linux amd64, arm64)" || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "nina-tuya.wasm: the plugin as a WASM module, loaded into Nina's process" || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
