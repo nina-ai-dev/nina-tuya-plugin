@@ -45,7 +45,10 @@ func env(k, d string) string {
 	return d
 }
 
-func main() {
+// setup: the plugin from its environment (its data folder, her panel, how often), its routes (MCP and its card's
+// calls), and its loop (each reading every few minutes). The process (proc.go) serves the routes on a port and runs
+// the loop in a goroutine; the WASM module (wasm.go) is handed requests and ticks by Nina, in her process.
+func setup() (*Plugin, *http.ServeMux, func()) {
 	log.SetFlags(log.Ltime)
 	every, _ := time.ParseDuration(env("NINA_TUYA_EVERY", "5m"))
 	p := &Plugin{Path: filepath.Join(env("NINA_PLUGIN_DATA", "."), "tuya.json"),
@@ -54,18 +57,16 @@ func main() {
 	if err := p.Load(); err != nil {
 		log.Printf("its settings: %v", err)
 	}
-	go func() {
+	loop := func() {
 		time.Sleep(5 * time.Second) // her panel first
 		for {
 			p.Refresh(context.Background())
 			time.Sleep(max(every, time.Minute))
 		}
-	}()
+	}
 	mux := http.NewServeMux()
 	p.Routes(mux)
-	addr := env("NINA_PLUGIN_LISTEN", "127.0.0.1:8793")
-	log.Printf("nina-tuya: MCP and its card's calls at http://%s; her panel %s; every %v", addr, p.Nina.URL, every)
-	log.Fatal(http.ListenAndServe(addr, mux))
+	return p, mux, loop
 }
 
 // Sensor is one of the person's sensors.
