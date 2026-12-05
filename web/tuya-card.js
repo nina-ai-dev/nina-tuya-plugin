@@ -51,6 +51,8 @@ class NinaTuyaCard extends Base {
       q(".add").addEventListener("click", () => this.add(q(".did").value.trim(), q(".dname").value.trim(), () => { q(".did").value = q(".dname").value = ""; }));
     }
   }
+  // folded on her Home page: one row (its head, the readings on its second line); opened large or on her Settings: more
+  getCardSize() { return this.c?.settings || this.c?.expanded ? 4 : 1; }
   add(id, name, done) { this.act(this.root.querySelector(".sm"), "asking Tuya for it…", "/ui/sensors/add", { id, name }, done); }
   async act(where, wait, path, body, done) {
     where.classList.remove("err"); where.textContent = wait;
@@ -94,6 +96,19 @@ class NinaTuyaCard extends Base {
     // that something is detected), opened large, the devices too (the user, 2026-12-05)
     const big = set || !!this.c.expanded;
     box.classList.toggle("compact", !big);
+    if (!big) { // folded: only the head, its line the rooms' temperatures (a warning first, when something is detected)
+      q(".content").style.display = "none";
+      const parts = (st.things || []).filter((t) => t.room && t.alarm).map((t) => `<b style="color:#f0a08a">${esc(t.room)}: ${esc(t.brief)}</b>`);
+      for (const s of st.sensors || []) {
+        const r = s.reading || {};
+        if (r.temperature == null && r.humidity == null) continue;
+        const t = r.temperature != null ? `<b>${r.temperature.toFixed(1)}°</b>` : "";
+        const h = r.humidity != null ? ` ${Math.round(r.humidity)} %` : "";
+        parts.push(`${esc(s.name)} ${t}${h}${r.online === false ? " (offline)" : ""}`);
+      }
+      q(".sub").innerHTML = parts.length ? parts.join(" · ") : "no sensor yet";
+      return;
+    }
     if (!set) {
       const al = q(".alarms"); al.replaceChildren();
       for (const t of (st.things || []).filter((t) => t.room && t.alarm)) {
