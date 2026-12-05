@@ -4,7 +4,7 @@
 # ID) and on her Home page (the readings).
 name: tuya
 kind: endpoints                 # no Metis domain of its own: its readings are lines in her world, its tool her tasks'
-version: 0.3.0
+version: 0.3.1
 line: "your Tuya sensors: temperature, humidity and battery, from your Smart Life account (its user code and a QR code)"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md): her
   wasm: nina-tuya.wasm          # HTTP, JSON, crypto, QR codes and its settings; its release carries nina-tuya.wasm

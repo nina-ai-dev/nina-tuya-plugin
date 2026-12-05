@@ -15,8 +15,10 @@ Virtual ID). The client is a Go port of Tuya's MIT-licensed tuya-device-sharing-
 
 **How it runs.** Inside Nina's own process, as a WASM module on her plugin contract (nina-live `wasmplug/ABI.md`):
 her HTTP (with TLS), JSON, crypto, QR codes and its settings are hers, so the module carries only its own code —
-2.4 MB, and ~36 MB of her memory in a Nina-sized process (it was 11.7 MB and ~110 MB with Go's net/http, TLS and JSON
-inside). No goroutines: her ticks drive it (a sign-in asked about every two seconds, the readings every five
+216 KB built with TinyGo, and ~21 MB of her memory in a Nina-sized process (it was 11.7 MB and ~110 MB with Go's
+net/http, TLS and JSON inside; 2.4 MB and ~38 MB with Go on her contract). Its release builds it with TinyGo 0.45
+(`tinygo build -target=wasip1 -buildmode=c-shared -no-debug -opt=z -o nina-tuya.wasm ./cmd/nina-tuya`); Go builds it
+too (`GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared`), and its CI checks both. No goroutines: her ticks drive it (a sign-in asked about every two seconds, the readings every five
 minutes). `plugin/` is the plugin, `tuya/` Tuya's protocol, `cmd/nina-tuya` the module's edge (her imports, its
 exports); tests run natively on `internal/native`, Nina's facilities in Go. Its settings are kept by Nina (mode 600).
 Every five minutes each sensor's reading goes into her world ("sensor office: 21.4 °C, 48 % humidity, battery high
