@@ -88,7 +88,8 @@ class NinaTuyaCard extends Base {
     }
     this.things(st);
     box.replaceChildren();
-    const ss = st.sensors || [];
+    // her sensors: the named devices that read the air (a light or a gas sensor with a room is in Devices below)
+    const ss = (st.sensors || []).filter((s) => !s.reading || s.reading.temperature != null || s.reading.humidity != null);
     if (!ss.length) { box.innerHTML = `<div class="note">${set ? "none yet: add one from your account" : "no sensor yet (her settings: Tuya sensors)"}</div>`; return; }
     for (const s of ss) {
       const r = s.reading || {}, d = document.createElement("div"); d.className = "s";

@@ -395,16 +395,29 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if ts, err := p.cli.Things([]string{t.ID}); err == nil && len(ts) == 1 { // what it is now
-		for i := range p.things {
-			if p.things[i].ID == t.ID {
-				p.things[i] = ts[0]
-			}
-		}
+	// what it is now. Tuya's cloud reports a command's effect seconds later (2026-12-05: read at once, the light turned
+	// off still said on): a switch is taken as commanded, and the device read again in a few seconds
+	if ts, err := p.cli.Things([]string{t.ID}); err == nil && len(ts) == 1 {
 		t = ts[0]
-		p.observe("tuya_"+t.ID, p.line(t))
-		p.toHome()
-		p.event()
+	}
+	if a := strings.ToLower(action); a == "on" || a == "off" {
+		st := map[string]string{}
+		for k, v := range t.Status {
+			st[k] = v
+		}
+		st[e.Code] = strconv.FormatBool(a == "on")
+		t.Status = st
+	}
+	for i := range p.things {
+		if p.things[i].ID == t.ID {
+			p.things[i] = t
+		}
+	}
+	p.observe("tuya_"+t.ID, p.line(t))
+	p.toHome()
+	p.event()
+	if soon := p.H.Now().Add(4 * time.Second); p.nextRead.IsZero() || soon.Before(p.nextRead) {
+		p.nextRead = soon
 	}
 	return p.label(t) + ": " + t.State(), nil
 }
