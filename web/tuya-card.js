@@ -11,12 +11,14 @@ const SENSORS = new Set(["wsdcg", "wsdcgq", "co2bj", "hjjcy", "mcs"]); // Tuya's
 class NinaTuyaCard extends Base {
   get css() {
     return `
-      .sensors, .devs { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+      .sensors, .devs, .alarms { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
       .s { display: flex; align-items: center; gap: 10px; background: rgba(0,0,0,.35); border-radius: 10px; padding: 8px 12px; }
       .s .n { flex: 1; min-width: 0; } .s .n b { font-weight: 600; } .s .n .id { opacity: .55; font-size: .8em; }
       .s .t { font-size: 1.6em; font-weight: 300; min-width: 2.6em; } .s .h { opacity: .8; } .s .e { color: #f0a08a; font-size: .85em; }
       .s button { padding: 6px 12px; background: rgba(255,255,255,.12); } .s input { flex: .6; }
       .qr { display: none; text-align: center; margin: 8px 0; } .qr img { width: 240px; height: 240px; background: #fff; padding: 10px; border-radius: 12px; }
+      .s.alarm { background: rgba(180,40,30,.55); } .s .b { opacity: .85; }
+      .compact .s { padding: 4px 10px; } .compact .s .t { font-size: 1.35em; }
       .msg { min-height: 1.2em; } .err { color: #f0a08a; } h4 { margin: 10px 0 2px; font-weight: 600; font-size: .95em; }`;
   }
   setConfig(c) {
@@ -24,7 +26,7 @@ class NinaTuyaCard extends Base {
     if (this.root) return;
     const set = !!this.c.settings;
     const el = this.frame("weather", 2, "mdi:thermometer", this.c.title || (set ? "Tuya sensors" : "Sensors"),
-      this.c.subtitle || (set ? "your Smart Life account, and the sensors from it" : "temperature and humidity, as the sensors last reported"));
+      this.c.subtitle || (set ? "your Smart Life account, and the sensors from it" : this.c?.expanded ? "your home's sensors and devices" : "temperature and humidity"));
     el.innerHTML = set ? `
       <div class="note acct">…</div>
       <div class="out">
@@ -40,7 +42,7 @@ class NinaTuyaCard extends Base {
       <div class="row in"><input class="did" placeholder="or a device ID (the device → ✎ → Device information → Virtual ID)" spellcheck="false">
         <input class="dname" placeholder="its name" style="flex: .5"><button class="add">Add</button></div>
       <div class="note msg sm"></div>` : `
-      <div class="sensors"></div><h4 class="th">Devices</h4><div class="things"></div><div class="note msg sm"></div>`;
+      <div class="alarms"></div><div class="sensors"></div><h4 class="th">Devices</h4><div class="things"></div><div class="note msg sm"></div>`;
     const q = (x) => this.root.querySelector(x);
     if (set) {
       q(".login").addEventListener("click", () => this.act(q(".pm"), "asking Tuya for a QR code…", "/ui/login", { user_code: q(".uc").value.trim() }));
@@ -88,6 +90,18 @@ class NinaTuyaCard extends Base {
     }
     this.things(st);
     box.replaceChildren();
+    // on her Home page: only her home's devices (those with a room); folded, only the temperatures (and a warning
+    // that something is detected), opened large, the devices too (the user, 2026-12-05)
+    const big = set || !!this.c.expanded;
+    box.classList.toggle("compact", !big);
+    if (!set) {
+      const al = q(".alarms"); al.replaceChildren();
+      for (const t of (st.things || []).filter((t) => t.room && t.alarm)) {
+        const d = document.createElement("div"); d.className = "s alarm";
+        d.innerHTML = `<div class="n"><b>${esc(t.room)}: ${esc(t.brief)}</b> <span class="h">${esc(t.name)}</span></div>`;
+        al.append(d);
+      }
+    }
     // her sensors: the named devices that read the air (a light or a gas sensor with a room is in Devices below)
     const ss = (st.sensors || []).filter((s) => !s.reading || s.reading.temperature != null || s.reading.humidity != null);
     if (!ss.length) { box.innerHTML = `<div class="note">${set ? "none yet: add one from your account" : "no sensor yet (her settings: Tuya sensors)"}</div>`; return; }
@@ -96,9 +110,10 @@ class NinaTuyaCard extends Base {
       const t = r.temperature != null ? `${r.temperature.toFixed(1)}°` : "–";
       const h = r.humidity != null ? `${Math.round(r.humidity)} %` : "";
       const when = r.updated ? new Date(r.updated * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
-      d.innerHTML = `<div class="t">${t}</div><div class="n"><b>${esc(s.name)}</b> <span class="h">${h}${r.battery ? " · battery " + esc(r.battery) : ""}</span>
+      d.innerHTML = big ? `<div class="t">${t}</div><div class="n"><b>${esc(s.name)}</b> <span class="h">${h}${r.battery ? " · battery " + esc(r.battery) : ""}</span>
         <div class="id">${when ? "reported " + when : ""}${set ? " · " + esc(s.id) : ""}${r.online === false ? " · offline" : ""}</div>
-        ${s.error ? `<div class="e">${esc(s.error)}</div>` : ""}</div>`;
+        ${s.error ? `<div class="e">${esc(s.error)}</div>` : ""}</div>`
+        : `<div class="t">${t}</div><div class="n"><b>${esc(s.name)}</b> <span class="h">${h}${r.online === false ? " · offline" : ""}</span></div>`;
       if (set) {
         const b = document.createElement("button"); b.textContent = "Remove";
         b.addEventListener("click", () => this.act(q(".sm"), "removing…", "/ui/sensors/remove", { id: s.id }));
@@ -111,13 +126,23 @@ class NinaTuyaCard extends Base {
 // things: every device of the account (Home Assistant's Tuya tables: its lights, switches and sensors), its state, and
 // a light's or switch's on and off
 NinaTuyaCard.prototype.things = function (st) {
-  const q = (x) => this.root.querySelector(x), box = q(".things"), ts = st.things || [];
+  const q = (x) => this.root.querySelector(x), box = q(".things"), set = !!this.c.settings;
+  // her Home page: her home's devices only (a room given), and only opened large; her Settings: all of the account's
+  const ts = (st.things || []).filter((t) => set || (this.c.expanded && t.room));
   q(".th").style.display = ts.length ? "" : "none";
   box.replaceChildren();
   for (const t of ts) {
-    const d = document.createElement("div"); d.className = "s";
-    d.innerHTML = `<div class="n"><b>${esc(t.name)}</b> <span class="h">${esc(t.kinds || "device")}</span>
-      <div class="id">${esc(t.state)}</div></div>`;
+    const d = document.createElement("div"); d.className = "s" + (t.alarm ? " alarm" : "");
+    d.innerHTML = set ? `<div class="n"><b>${esc(t.name)}</b> <span class="h">${esc(t.kinds || "device")}</span>
+      <div class="id">${esc(t.state)}</div></div>`
+      : `<div class="n"><b>${esc(t.name)}</b> <div class="id b">${esc(t.brief)}</div></div>`;
+    box.append(d);
+    if (t.on !== undefined && t.online) {
+      const b = document.createElement("button"); b.textContent = t.on ? "Turn off" : "Turn on";
+      b.addEventListener("click", () => this.act(q(".sm"), t.on ? "turning it off…" : "turning it on…", "/ui/control", { id: t.id, action: t.on ? "off" : "on" }));
+      d.append(b);
+    }
+    if (!set) continue;
     // its room: one of her home's rooms (she says them), or a new one; it joins her home's map at her next start
     const rooms = (st.rooms || []).map((r) => r.name);
     if (t.room && !rooms.includes(t.room)) rooms.push(t.room);
@@ -131,13 +156,7 @@ NinaTuyaCard.prototype.things = function (st) {
       if (room === "+") { room = (prompt("Its room:") || "").trim().toLowerCase(); if (!room) { sel.value = t.room || ""; return; } }
       this.act(q(".sm"), "its room…", "/ui/room", { id: t.id, room });
     });
-    d.append(sel);
-    if (t.on !== undefined && t.online) {
-      const b = document.createElement("button"); b.textContent = t.on ? "Turn off" : "Turn on";
-      b.addEventListener("click", () => this.act(q(".sm"), t.on ? "turning it off…" : "turning it on…", "/ui/control", { id: t.id, action: t.on ? "off" : "on" }));
-      d.append(b);
-    }
-    box.append(d);
+    d.insertBefore(sel, d.querySelector("button"));
   }
 };
 customElements.define("nina-tuya-card", NinaTuyaCard);

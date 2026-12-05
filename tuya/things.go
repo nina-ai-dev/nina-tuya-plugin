@@ -305,6 +305,57 @@ func (t Thing) State() string {
 	return strings.Join(parts, ", ")
 }
 
+// alarms: the binary sensors' classes that warn (a gas leak, smoke, water): "OK" when none is detected.
+var alarms = map[string]bool{"gas": true, "smoke": true, "carbon_monoxide": true, "moisture": true, "safety": true, "problem": true, "tamper": true}
+
+// Brief is the device in a few words for her Home card: "on, 72 %" or "off" for a light or switch; "OK" or "gas
+// detected" for a sensor that warns; "24.6 °C, 43 %" for one that reads the air; "offline". alarm: something detected.
+func (t Thing) Brief() (brief string, alarm bool) {
+	if !t.Online {
+		return "offline", false
+	}
+	var air, warn []string
+	warns := false
+	for _, e := range t.Entities {
+		if _, has := t.Status[e.Code]; !has {
+			continue
+		}
+		switch {
+		case e.Kind == "light" || e.Kind == "switch":
+			s := "off"
+			if t.IsOn(e) {
+				s = "on"
+				if b, ok := t.Brightness(e); ok {
+					s += ", " + strconv.Itoa(b) + " %"
+				}
+			}
+			return s, false
+		case e.Kind == "binary_sensor" && alarms[e.Class]:
+			warns = true
+			if t.IsOn(e) && !contains(warn, e.Class) {
+				warn = append(warn, strings.ReplaceAll(e.Class, "_", " "))
+			}
+		case e.Kind == "sensor" && (e.Class == "temperature" || e.Class == "humidity"):
+			if f, ok := t.Number(e.Code); ok {
+				if e.Class == "temperature" {
+					air = append(air, strconv.FormatFloat(f, 'f', 1, 64)+" °C")
+				} else {
+					air = append(air, strconv.FormatFloat(f, 'f', 0, 64)+" %")
+				}
+			}
+		}
+	}
+	switch {
+	case len(warn) > 0:
+		return strings.Join(warn, ", ") + " detected", true
+	case warns:
+		return "OK", false
+	case len(air) > 0:
+		return strings.Join(air, ", "), false
+	}
+	return t.State(), false
+}
+
 // Reading is the temperature, humidity and battery among its entities (the card's sensor reading).
 func (t Thing) Reading() Reading {
 	r := Reading{ID: t.ID, Name: t.Name, Online: t.Online, Category: t.Category}

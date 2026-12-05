@@ -158,6 +158,9 @@ func (p *Plugin) State() []byte {
 		b = tuya.Quote(append(b, `,"kinds":`...), t.Kinds())
 		b = tuya.Quote(append(b, `,"state":`...), t.State())
 		b = tuya.Quote(append(b, `,"room":`...), p.room(t.ID))
+		brief, alarm := t.Brief()
+		b = tuya.Quote(append(b, `,"brief":`...), brief)
+		b = strconv.AppendBool(append(b, `,"alarm":`...), alarm)
 		b = strconv.AppendBool(append(b, `,"online":`...), t.Online)
 		if e := actuator(t); e != nil {
 			b = strconv.AppendBool(append(b, `,"on":`...), t.IsOn(*e))
