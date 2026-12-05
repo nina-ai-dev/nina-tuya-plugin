@@ -21,6 +21,8 @@ type Host interface {
 	QR(text string, out []byte) (int, error)
 	Log(line string)
 	Now() time.Time
+	// Home: a question about her home (rooms, entry ID), its answer's JSON.
+	Home(query string, out []byte) (int, error)
 }
 
 // buffers made once: an answer from Tuya, a value read from it

@@ -1,0 +1,188 @@
+package plugin
+
+// Its part of her home (nina-live app/homes.go): Nina keeps the home (its map, her world, her rules); this plugin is one
+// of its providers. A device the person gave a room joins her home's map (a light, a thermometer), her rules' commands
+// to it come back here (nina_home_do), and its readings go to her world as any home's do (home_event), under the
+// entities it named: light.tuya_ID, sensor.tuya_ID_temperature, sensor.tuya_ID_humidity. Her home's rooms come from
+// her (the home facility), for its card to offer.
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nina-ai-dev/nina-tuya-plugin/tuya"
+)
+
+// room: the room the person gave a device ("" none): their name for it.
+func (p *Plugin) room(id string) string {
+	for _, s := range p.sensors {
+		if s.ID == id {
+			return s.Name
+		}
+	}
+	return ""
+}
+
+func entityOf(domain, id, suffix string) string {
+	e := domain + ".tuya_" + strings.ToLower(id)
+	if suffix != "" {
+		e += "_" + suffix
+	}
+	return e
+}
+
+// classed: a device's sensor of a class (nil: none).
+func classed(t tuya.Thing, class string) *tuya.Entity {
+	for i, e := range t.Entities {
+		if e.Kind == "sensor" && e.Class == class {
+			return &t.Entities[i]
+		}
+	}
+	return nil
+}
+
+// homeDevices: its devices for her home's map (nina_home_discover's answer).
+func (p *Plugin) homeDevices() ([]byte, error) {
+	if p.cli == nil {
+		return nil, errors.New("not signed in to Smart Life")
+	}
+	if p.things == nil {
+		p.refresh()
+	}
+	if p.things == nil {
+		return nil, errors.New("its devices not read")
+	}
+	b := append(make([]byte, 0, 2048), `{"devices":[`...)
+	n, rooms := 0, 0
+	dev := func(kind string, t tuya.Thing, kv ...string) {
+		if n > 0 {
+			b = append(b, ',')
+		}
+		n++
+		b = tuya.Quote(append(b, `{"kind":`...), kind)
+		b = tuya.Quote(append(b, `,"name":`...), t.Name)
+		b = tuya.Quote(append(b, `,"room":`...), p.room(t.ID))
+		for i := 0; i+1 < len(kv); i += 2 {
+			b = tuya.Quote(append(append(append(b, ',', '"'), kv[i]...), '"', ':'), kv[i+1])
+		}
+		b = append(b, '}')
+	}
+	for _, t := range p.things {
+		if p.room(t.ID) != "" {
+			rooms++
+		}
+		if e := actuator(t); e != nil && e.Kind == "light" {
+			dev("light", t, "entity", entityOf("light", t.ID, ""))
+		}
+		if classed(t, "temperature") != nil {
+			hum := ""
+			if classed(t, "humidity") != nil {
+				hum = entityOf("sensor", t.ID, "humidity")
+			}
+			dev("thermometer", t, "temperature", entityOf("sensor", t.ID, "temperature"), "humidity", hum)
+		}
+	}
+	b = append(b, `],"summary":`...)
+	b = tuya.Quote(b, strconv.Itoa(len(p.things))+" devices, "+strconv.Itoa(rooms)+" with a room")
+	return append(b, '}'), nil
+}
+
+// homeDo: a rule's command to one of its lights (its entity): {"ok":…}.
+func (p *Plugin) homeDo(args []byte) string {
+	arg := func(k string) string { return strings.TrimSpace(tuya.Str(p.H, args, k)) }
+	entity, op := arg("entity"), arg("op")
+	for _, t := range p.things {
+		if entityOf("light", t.ID, "") == entity && (op == "on" || op == "off") {
+			if _, err := p.control(t.ID, op, ""); err != nil {
+				p.H.Log("her rules' " + op + " to " + t.Name + ": " + err.Error())
+				return `{"ok":false}`
+			}
+			return `{"ok":true}`
+		}
+	}
+	return `{"ok":false}`
+}
+
+// homeState: what her world reads of a device (entity → state), its unit.
+type homeState struct{ entity, state, unit, class string }
+
+func (p *Plugin) homeStates(t tuya.Thing) []homeState {
+	var out []homeState
+	if p.room(t.ID) == "" { // not in her home's map
+		return nil
+	}
+	if e := actuator(t); e != nil && e.Kind == "light" {
+		s := "off"
+		if !t.Online {
+			s = "unavailable"
+		} else if t.IsOn(*e) {
+			s = "on"
+		}
+		out = append(out, homeState{entityOf("light", t.ID, ""), s, "", ""})
+	}
+	for _, class := range []string{"temperature", "humidity"} {
+		e := classed(t, class)
+		if e == nil {
+			continue
+		}
+		s := "unavailable"
+		if v, ok := t.Number(e.Code); ok && t.Online {
+			s = strconv.FormatFloat(v, 'f', -1, 64)
+		}
+		unit := "°C"
+		if class == "humidity" {
+			unit = "%"
+		}
+		out = append(out, homeState{entityOf("sensor", t.ID, class), s, unit, class})
+	}
+	return out
+}
+
+// toHome: its devices' states to her world, each when it changed or half an hour after it was last given (her world
+// grows unsure of a reading nobody repeats).
+func (p *Plugin) toHome() {
+	now := p.H.Now()
+	if p.sent == nil {
+		p.sent = map[string]sent{}
+	}
+	for _, t := range p.things {
+		for _, s := range p.homeStates(t) {
+			if was, ok := p.sent[s.entity]; ok && was.state == s.state && now.Sub(was.at) < 30*time.Minute {
+				continue
+			}
+			b := tuya.Quote(append(make([]byte, 0, 256), `{"event":{"kind":"ha_state","ha":{"entity_id":`...), s.entity)
+			b = tuya.Quote(append(b, `,"state":`...), s.state)
+			b = append(b, `,"attributes":{`...)
+			if s.unit != "" {
+				b = tuya.Quote(append(b, `"unit_of_measurement":`...), s.unit)
+				b = tuya.Quote(append(b, `,"device_class":`...), s.class)
+			}
+			b = append(b, `}}}}`...) // its attributes, the state, the event, the arg
+			if err := p.H.Tell("home_event", b); err != nil {
+				if e := err.Error(); !strings.Contains(e, "not her home") && !strings.Contains(e, "not a plugin's action") { // not one of her home's providers here: nothing to do
+					p.H.Log("her home: " + err.Error())
+				}
+				continue
+			}
+			p.sent[s.entity] = sent{s.state, now}
+		}
+	}
+}
+
+type sent struct {
+	state string
+	at    time.Time
+}
+
+// homeRooms: her home's rooms as she knows them (JSON; "[]" when she does not say).
+func (p *Plugin) homeRooms() []byte {
+	n, err := p.H.Home("rooms", roomsBuf[:])
+	if err != nil {
+		return []byte("[]")
+	}
+	return roomsBuf[:n]
+}
+
+var roomsBuf [16 << 10]byte

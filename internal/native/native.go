@@ -28,6 +28,7 @@ type Host struct {
 	Told   []string // "action arg"
 	Logged []string
 	Clock  time.Time // zero: time.Now
+	Rooms  string    // her home's rooms, as the home facility answers "rooms" ("": she says none)
 }
 
 func (h *Host) HTTP(req, out []byte) (int, int, error) {
@@ -183,6 +184,13 @@ func (h *Host) ConfigSet(b []byte) error {
 
 func (h *Host) QR(text string, out []byte) (int, error) {
 	return copy(out, "data:image/png;base64,QR("+text+")"), nil
+}
+
+func (h *Host) Home(q string, out []byte) (int, error) {
+	if q != "rooms" || h.Rooms == "" {
+		return 0, errors.New("home: nobody to ask")
+	}
+	return copy(out, h.Rooms), nil
 }
 
 func (h *Host) Log(line string) { h.Logged = append(h.Logged, line) }

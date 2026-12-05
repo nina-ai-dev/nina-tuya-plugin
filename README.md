@@ -21,6 +21,13 @@ tables do not know is read by its data points alone. Each device is a line in he
 tasks get `tuya_devices` and `tuya_control` (on, off, brightness: Tuya's commands, signed and sealed as its SDK
 sends them); its card lists them with on and off.
 
+**Her home.** It is one of her home's providers (`home: true`; nina-live `app/homes.go`), beside Home Assistant or
+alone: a device the person gives a room on its card (one of her home's rooms, which she tells it through the `home`
+facility, or a new one) joins her home's map at her next start, a light and a thermometer as her rules know them;
+her rules' commands to its lights come back to it (`nina_home_do`), and its states go to her world (`home_event`) as
+`light.tuya_ID`, `sensor.tuya_ID_temperature` and `sensor.tuya_ID_humidity`, each when it changes and at least every
+half hour. It needs a Nina with the `home` facility (nina-live 79c0bd7 or later).
+
 **How it runs.** Inside Nina's own process, as a WASM module on her plugin contract (nina-live `wasmplug/ABI.md`):
 her HTTP (with TLS), JSON, crypto, QR codes and its settings are hers, so the module carries only its own code —
 216 KB built with TinyGo, and ~21 MB of her memory in a Nina-sized process (it was 11.7 MB and ~110 MB with Go's

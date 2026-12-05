@@ -117,6 +117,20 @@ NinaTuyaCard.prototype.things = function (st) {
     const d = document.createElement("div"); d.className = "s";
     d.innerHTML = `<div class="n"><b>${esc(t.name)}</b> <span class="h">${esc(t.kinds || "device")}</span>
       <div class="id">${esc(t.state)}</div></div>`;
+    // its room: one of her home's rooms (she says them), or a new one; it joins her home's map at her next start
+    const rooms = (st.rooms || []).map((r) => r.name);
+    if (t.room && !rooms.includes(t.room)) rooms.push(t.room);
+    const sel = document.createElement("select");
+    sel.title = "its room in her home";
+    for (const [v, label] of [["", "no room"], ...rooms.map((r) => [r, r]), ["+", "another room…"]]) {
+      const o = document.createElement("option"); o.value = v; o.textContent = label; o.selected = v === (t.room || ""); sel.append(o);
+    }
+    sel.addEventListener("change", () => {
+      let room = sel.value;
+      if (room === "+") { room = (prompt("Its room:") || "").trim().toLowerCase(); if (!room) { sel.value = t.room || ""; return; } }
+      this.act(q(".sm"), "its room…", "/ui/room", { id: t.id, room });
+    });
+    d.append(sel);
     if (t.on !== undefined && t.online) {
       const b = document.createElement("button"); b.textContent = t.on ? "Turn off" : "Turn on";
       b.addEventListener("click", () => this.act(q(".sm"), t.on ? "turning it off…" : "turning it on…", "/ui/control", { id: t.id, action: t.on ? "off" : "on" }));

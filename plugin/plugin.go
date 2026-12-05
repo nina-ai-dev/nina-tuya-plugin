@@ -52,9 +52,10 @@ type Plugin struct {
 	login            string // waiting | done | expired
 	until, nextPoll  time.Time
 	nextRead         time.Time
-	devices          []tuya.Device // the account's, as last listed (nil: not yet)
-	listed           time.Time     // when
-	things           []tuya.Thing  // every device of the account now: its entities and state (tuya/things.go)
+	devices          []tuya.Device   // the account's, as last listed (nil: not yet)
+	listed           time.Time       // when
+	things           []tuya.Thing    // every device of the account now: its entities and state (tuya/things.go)
+	sent             map[string]sent // her world: each entity's state as last given (home.go)
 }
 
 var cfgBuf [64 << 10]byte
@@ -156,6 +157,7 @@ func (p *Plugin) State() []byte {
 		b = tuya.Quote(append(b, `,"category":`...), t.Category)
 		b = tuya.Quote(append(b, `,"kinds":`...), t.Kinds())
 		b = tuya.Quote(append(b, `,"state":`...), t.State())
+		b = tuya.Quote(append(b, `,"room":`...), p.room(t.ID))
 		b = strconv.AppendBool(append(b, `,"online":`...), t.Online)
 		if e := actuator(t); e != nil {
 			b = strconv.AppendBool(append(b, `,"on":`...), t.IsOn(*e))
@@ -164,7 +166,7 @@ func (p *Plugin) State() []byte {
 		}
 		b = append(b, '}')
 	}
-	b = append(b, ']')
+	b = append(append(b, `],"rooms":`...), p.homeRooms()...)
 	if p.devices != nil {
 		b = append(b, `,"devices":[`...)
 		for i, d := range p.devices {
@@ -266,6 +268,7 @@ func (p *Plugin) refresh() {
 		for _, t := range p.things {
 			p.observe("tuya_"+t.ID, p.line(t))
 		}
+		p.toHome()
 	}
 	p.event()
 }
@@ -400,6 +403,7 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 		}
 		t = ts[0]
 		p.observe("tuya_"+t.ID, p.line(t))
+		p.toHome()
 		p.event()
 	}
 	return p.label(t) + ": " + t.State(), nil
@@ -436,6 +440,13 @@ func (p *Plugin) Tool(name string, args []byte) (string, error) {
 		return strings.Join(lines, "\n"), nil
 	case "tuya_control":
 		return p.control(arg("device"), arg("action"), arg("value"))
+	case "nina_home_discover": // hers (home.go): its devices for her home's map
+		b, err := p.homeDevices()
+		return string(b), err
+	case "nina_home_wire": // its home's map is hers: it brings commands to its devices and their readings
+		return `{"device":true,"watch":true}`, nil
+	case "nina_home_do":
+		return p.homeDo(args), nil
 	}
 	return "", errors.New("no tool " + name)
 }
@@ -530,6 +541,23 @@ func (p *Plugin) UI(method, path string, body []byte) (int, []byte) {
 			return fail(502, err.Error())
 		}
 		p.err = ""
+	case "/ui/room": // the room the person gives a device (its name for her): it joins her home's map at her next start
+		id, room := arg("id"), arg("room")
+		t, found := p.thing(id)
+		if !found {
+			return fail(404, "no device "+strconv.Quote(id)+" in this Smart Life account")
+		}
+		p.sensors = slices.DeleteFunc(p.sensors, func(x Sensor) bool { return x.ID == id })
+		if room != "" {
+			p.sensors = append(p.sensors, Sensor{id, room})
+			slices.SortStableFunc(p.sensors, func(a, b Sensor) int { return strings.Compare(a.Name, b.Name) })
+		}
+		if err := p.save(); err != nil {
+			return fail(500, err.Error())
+		}
+		p.err = ""
+		p.observe("tuya_"+id, p.line(t))
+		p.refresh()
 	case "/ui/sensors/remove":
 		id := arg("id")
 		p.sensors = slices.DeleteFunc(p.sensors, func(x Sensor) bool { return x.ID == id })

@@ -225,9 +225,41 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 	if _, err := p.Tool("tuya_control", []byte(`{"device":"the moon","action":"on"}`)); err == nil {
 		t.Error("CONTROL: a device not in the account switched")
 	}
+	// her home (home.go): the light given a room on its card joins her map with the sensor (its room "office"); her
+	// rules' command reaches it by its entity; its states go to her world. Her rooms on its card, as she says them.
+	h.Rooms = `[{"slot":"r1","name":"bedroom","words":["bedroom"]}]`
+	p.sent = nil // every state given anew, as at its start
+	if code, _ := call(p, "/ui/room", map[string]string{"id": "bfae7cdac7f189f072g2jp", "room": "bedroom"}); code != 200 {
+		t.Fatalf("a room: %d", code)
+	}
+	d, err := p.Tool("nina_home_discover", []byte(`{"prev":"","overrides":""}`))
+	if err != nil || !strings.Contains(d, `{"kind":"light","name":"Light","room":"bedroom","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`) ||
+		!strings.Contains(d, `{"kind":"thermometer","name":"TH sensor","room":"office","temperature":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","humidity":"sensor.tuya_bfa75f76ed436d0166bjen_humidity"}`) {
+		t.Errorf("its devices for her home: %s %v", d, err)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"off","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
+		t.Errorf("her rule's off: %s", got)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"on","entity":"light.tuya_nothing"}`)); got != `{"ok":false}` {
+		t.Errorf("CONTROL: a light not its own: %s", got)
+	}
+	_, st, raw2 := told(h)
+	for _, want := range []string{`home_event {"event":{"kind":"ha_state","ha":{"entity_id":"light.tuya_bfae7cdac7f189f072g2jp","state":"off","attributes":{}}}}`,
+		`"entity_id":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","state":"21.4","attributes":{"unit_of_measurement":"°C","device_class":"temperature"}`} {
+		if !strings.Contains(raw2, want) {
+			t.Errorf("her world lacks %s:\n%s", want, raw2)
+		}
+	}
+	if rs, _ := st["rooms"].([]any); len(rs) != 1 {
+		t.Errorf("her rooms on its card: %v", st["rooms"])
+	}
+	p.Tick(p.H.Now().Add(6 * time.Minute)) // read again, nothing changed: nothing given again
+	if _, _, raw := told(h); strings.Contains(raw, "home_event") {
+		t.Errorf("CONTROL: an unchanged state given again:\n%s", raw)
+	}
 	// loaded again (Nina restarted): its settings read back
 	q := &Plugin{H: h, LoginURL: srv.URL}
-	if err := q.Start(); err != nil || q.cli == nil || len(q.sensors) != 1 || q.sensors[0].Name != "office" {
+	if err := q.Start(); err != nil || q.cli == nil || len(q.sensors) != 2 || q.room("bfa75f76ed436d0166bjen") != "office" || q.room("bfae7cdac7f189f072g2jp") != "bedroom" {
 		t.Errorf("its next start: %v %+v", err, q.sensors)
 	}
 	// CONTROL: a QR code not scanned in three minutes of ticks expires

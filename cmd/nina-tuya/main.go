@@ -133,6 +133,9 @@ func hostQR(p, n, outP, outCap uint32) int32
 //go:wasmimport nina log
 func hostLog(p, n uint32)
 
+//go:wasmimport nina home
+func hostHome(qP, qN, outP, outCap uint32) int32
+
 type host struct{}
 
 func n32(b []byte) uint32 { return uint32(len(b)) }
@@ -203,3 +206,7 @@ func (host) QR(text string, o []byte) (int, error) {
 func (host) Log(line string) { hostLog(sptr(line), uint32(len(line))) }
 
 func (host) Now() time.Time { return time.Now() }
+
+func (host) Home(q string, o []byte) (int, error) {
+	return result(hostHome(sptr(q), uint32(len(q)), ptr(o), n32(o)), o)
+}

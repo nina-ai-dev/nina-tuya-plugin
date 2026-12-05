@@ -4,12 +4,24 @@
 # ID) and on her Home page (the readings).
 name: tuya
 kind: endpoints                 # no Metis domain of its own: its readings are lines in her world, its tool her tasks'
-version: 0.4.0
+version: 0.5.0
 line: "your Tuya devices: lights, switches and sensors from your Smart Life account (its user code and a QR code)"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md): her
   wasm: nina-tuya.wasm          # HTTP, JSON, crypto, QR codes and its settings; its release carries nina-tuya.wasm
   mcp: true                     # Nina serves MCP for it from these tools
+  home: true                    # one of her home's providers (nina-live app/homes.go): a device the person gives a
+                                # room joins her home's map; her rules' commands come back (nina_home_*: hers, never
+                                # her tasks'); its readings go to her world
   tools:
+    - name: nina_home_discover
+      description: "Nina's own: its devices for her home's map (each light and thermometer, its room)"
+      input_schema: {type: object, properties: {prev: {type: string}, overrides: {type: string}}}
+    - name: nina_home_wire
+      description: "Nina's own: what it brings when it is her home's only provider"
+      input_schema: {type: object, properties: {map: {type: string}, map_path: {type: string}}}
+    - name: nina_home_do
+      description: "Nina's own: a rule's command to one of its lights (its entity)"
+      input_schema: {type: object, properties: {kind: {type: string}, role: {type: string}, op: {type: string}, entity: {type: string}}}
     - name: tuya_devices
       description: "The person's Tuya devices now (their Smart Life account): each light, switch and sensor, what it is and its state (on or off and its brightness; temperature, humidity, battery; offline when Tuya's cloud does not reach it). Read only."
       input_schema: {type: object, properties: {}}
