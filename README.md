@@ -13,10 +13,11 @@ way Home Assistant's Tuya integration signs in, with Home Assistant's app identi
 project. Then the sensors, from your account's devices or by device ID (the sensor → ✎ → Device information →
 Virtual ID). The client is a Go port of Tuya's MIT-licensed tuya-device-sharing-sdk (its crypto checked against it).
 
-**How it runs.** Inside Nina's own process, as a WASM module (`plugin.yaml` `module:`; its release carries
-`nina-tuya.wasm`, the same file for every machine; nina-live `app/modules.go` and `wasmplug`). Nina hands it her
-calls (its MCP tool, its card's `/ui/*`) and ticks it every second, in which its loop runs; its HTTP (Tuya's cloud,
-her `/api/do`) goes through her. `cmd/nina-tuya/wasm.go` is that edge; `proc.go` still builds it as a process, for
-working on it alone. Its settings are its data folder's `tuya.json` (chmod 600). Every five minutes each sensor's
-reading goes into her world ("sensor office: 21.4 °C, 48 % humidity, battery high (12 min ago)") and to its card;
-her tasks get `tuya_sensors`.
+**How it runs.** Inside Nina's own process, as a WASM module on her plugin contract (nina-live `wasmplug/ABI.md`):
+her HTTP (with TLS), JSON, crypto, QR codes and its settings are hers, so the module carries only its own code —
+2.4 MB, and ~36 MB of her memory in a Nina-sized process (it was 11.7 MB and ~110 MB with Go's net/http, TLS and JSON
+inside). No goroutines: her ticks drive it (a sign-in asked about every two seconds, the readings every five
+minutes). `plugin/` is the plugin, `tuya/` Tuya's protocol, `cmd/nina-tuya` the module's edge (her imports, its
+exports); tests run natively on `internal/native`, Nina's facilities in Go. Its settings are kept by Nina (mode 600).
+Every five minutes each sensor's reading goes into her world ("sensor office: 21.4 °C, 48 % humidity, battery high
+(12 min ago)") and to its card; her tasks get `tuya_sensors`.

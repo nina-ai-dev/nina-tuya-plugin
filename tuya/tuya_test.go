@@ -1,7 +1,6 @@
 package tuya
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,7 +9,20 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nina-ai-dev/nina-tuya-plugin/internal/native"
 )
+
+var nh = &native.Host{}
+
+// ordered is the signed headers in their order, from a map.
+func ordered(h map[string]string) []string {
+	var o []string
+	for _, k := range []string{"X-appKey", "X-requestId", "X-sid", "X-time", "X-token"} {
+		o = append(o, k, h[k])
+	}
+	return o
+}
 
 // Vectors made by Tuya's own Python SDK (tuya-device-sharing-sdk 0.2.15: _secret_generating, _aes_gcm_encrypt,
 // _restful_sign) for one request: the Go port derives the same keys, signs the same, and opens what Python sealed.
@@ -18,27 +30,27 @@ import (
 func TestThePortMatchesTuyasSDK(t *testing.T) {
 	const rid, refresh = "0b9d3c1e-6a4f-4c2b-9e1d-7f3a2b5c8d90", "refresh-token-example"
 	const query = "U0RaWXAzeHIyTjVTHNgsXV84F0LXzjNteM7VTivIO9vfzN8Yoee64DEQBXj2zY94cLFehdlyKcI6+elTkEfE"
-	secret, hk := RequestSecret(rid, refresh)
+	secret, hk := RequestSecret(nh, rid, refresh)
 	if hk != "180fd7a0f2c576127c279dcbd898f989" || secret != "92e01d0ccbdef601" {
 		t.Fatalf("keys %s %s", hk, secret)
 	}
 	h := map[string]string{"X-appKey": ClientID, "X-requestId": rid, "X-sid": "", "X-time": "1796330000000", "X-token": "acc"}
-	if s := SignRequest(hk, h, query, ""); s != "4f38382afacae8b602075e1389a121a69a43863742c06906e5eda570606b261b" {
+	if s := SignRequest(nh, hk, ordered(h), query, ""); s != "4f38382afacae8b602075e1389a121a69a43863742c06906e5eda570606b261b" {
 		t.Errorf("sign %s", s)
 	}
-	p, err := Decrypt(query, secret)
+	p, err := Decrypt(nh, query, secret)
 	if err != nil || string(p) != `{"devIds":"bfa75f76ed436d0166bjen"}` {
 		t.Errorf("opened %q %v", p, err)
 	}
-	other, _ := RequestSecret(rid, "another-refresh-token")
+	other, _ := RequestSecret(nh, rid, "another-refresh-token")
 	if other == secret {
 		t.Fatal("CONTROL: the same secret for another refresh token")
 	}
-	if _, err := Decrypt(query, other); err == nil {
+	if _, err := Decrypt(nh, query, other); err == nil {
 		t.Error("CONTROL: the sealed query opened with another's key")
 	}
-	enc, _ := Encrypt([]byte(`{"a":1}`), secret)
-	if back, err := Decrypt(enc, secret); err != nil || string(back) != `{"a":1}` {
+	enc, _ := Encrypt(nh, []byte(`{"a":1}`), secret)
+	if back, err := Decrypt(nh, enc, secret); err != nil || string(back) != `{"a":1}` {
 		t.Errorf("round trip %q %v", back, err)
 	}
 }
@@ -61,18 +73,18 @@ func sharing(t *testing.T, renewals *int32) *httptest.Server {
 			return
 		}
 		rid := r.Header.Get("X-requestId")
-		secret, hk := RequestSecret(rid, refresh)
+		secret, hk := RequestSecret(nh, rid, refresh)
 		h := map[string]string{}
 		for _, k := range []string{"X-appKey", "X-requestId", "X-sid", "X-time", "X-token"} {
 			h[k] = r.Header.Get(k)
 		}
-		if r.Header.Get("X-sign") != SignRequest(hk, h, r.URL.Query().Get("encdata"), "") || h["X-appKey"] != ClientID {
+		if r.Header.Get("X-sign") != SignRequest(nh, hk, ordered(h), r.URL.Query().Get("encdata"), "") || h["X-appKey"] != ClientID {
 			fmt.Fprint(w, `{"success":false,"code":1004,"msg":"sign invalid"}`)
 			return
 		}
 		var params map[string]any
 		if e := r.URL.Query().Get("encdata"); e != "" {
-			p, err := Decrypt(e, secret)
+			p, err := Decrypt(nh, e, secret)
 			if err != nil {
 				fmt.Fprint(w, `{"success":false,"code":1,"msg":"not opened"}`)
 				return
@@ -80,13 +92,13 @@ func sharing(t *testing.T, renewals *int32) *httptest.Server {
 			json.Unmarshal(p, &params)
 		}
 		answer := func(v string) {
-			enc, _ := Encrypt([]byte(v), secret)
+			enc, _ := Encrypt(nh, []byte(v), secret)
 			fmt.Fprintf(w, `{"success":true,"t":1796330000000,"result":%q}`, enc)
 		}
 		switch {
 		case r.URL.Path == "/v1.0/m/token/r1":
 			atomic.AddInt32(renewals, 1)
-			enc, _ := Encrypt([]byte(`{"expireTime":7200,"uid":"u1","accessToken":"a2","refreshToken":"r1"}`), secret)
+			enc, _ := Encrypt(nh, []byte(`{"expireTime":7200,"uid":"u1","accessToken":"a2","refreshToken":"r1"}`), secret)
 			fmt.Fprintf(w, `{"success":true,"t":1796337170000,"result":%q}`, enc) // its own time: the token's last 30 s
 		case h["X-token"] != "a1" && h["X-token"] != "a2":
 			fmt.Fprint(w, `{"success":false,"code":1010,"msg":"token invalid"}`)
@@ -110,24 +122,23 @@ func TestASensorIsReadThroughTheSmartLifeAccount(t *testing.T) {
 	var renewals int32
 	srv := sharing(t, &renewals)
 	defer srv.Close()
-	ctx := context.Background()
-	if _, err := QR(ctx, nil, srv.URL, "wrong"); err == nil {
+	if _, err := QR(nh, srv.URL, "wrong"); err == nil {
 		t.Error("CONTROL: a wrong user code gave a QR code")
 	}
-	qr, err := QR(ctx, nil, srv.URL, "UC1")
+	qr, err := QR(nh, srv.URL, "UC1")
 	if err != nil || QRContent(qr) != "tuyaSmart--qrLogin?token=qr123" {
 		t.Fatalf("%q %v", qr, err)
 	}
-	tok, err := Login(ctx, nil, srv.URL, qr, "UC1")
+	tok, err := Login(nh, srv.URL, qr, "UC1")
 	if err != nil || tok == nil || tok.Endpoint != srv.URL || tok.ExpireMS != 1796330000000+7200*1000 {
 		t.Fatalf("%+v %v", tok, err)
 	}
-	c := New(*tok)
-	now := time.UnixMilli(tok.ExpireMS - 30_000) // within its last minute: renewed first
-	c.Now = func() time.Time { return now }
+	c := New(nh, *tok)
+	nh.Clock = time.UnixMilli(tok.ExpireMS - 30_000) // within its last minute: renewed first
+	defer func() { nh.Clock = time.Time{} }()
 	var kept Token
 	c.Saved = func(t Token) { kept = t }
-	r, err := c.Read(ctx, "bfa75f76ed436d0166bjen")
+	r, err := c.Read("bfa75f76ed436d0166bjen")
 	if err != nil || r.Temperature == nil || *r.Temperature != 21.4 || *r.Humidity != 48 || r.Battery != "high" || !r.Online {
 		b, _ := json.Marshal(r)
 		t.Fatalf("%s %v", b, err)
@@ -135,7 +146,7 @@ func TestASensorIsReadThroughTheSmartLifeAccount(t *testing.T) {
 	if renewals != 1 || kept.AccessToken != "a2" {
 		t.Errorf("renewed %d times, kept %+v", renewals, kept)
 	}
-	if _, err := c.Read(ctx, "notmine0000000000000"); err == nil || !strings.Contains(err.Error(), "no device") {
+	if _, err := c.Read("notmine0000000000000"); err == nil || !strings.Contains(err.Error(), "no device") {
 		t.Errorf("CONTROL: another's device: %v", err)
 	}
 }
