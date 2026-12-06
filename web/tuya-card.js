@@ -7,6 +7,14 @@ const { Base, api, stream } = window.Nina;
 const call = (path, body) => api("/api/do", { action: "plugin_call", arg: JSON.stringify({ plugin: "tuya", path, body: body || {} }) });
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const SENSORS = new Set(["wsdcg", "wsdcgq", "co2bj", "hjjcy", "mcs"]); // Tuya's categories that report temperature or humidity
+// vent: a room's ventilation as her home says it (her rooms' answer: whichever plugin provides the unit, the user,
+// 2026-12-06: "put ventilation to the sensor plugin together with 2 sensors"), in a few words; "" when it has none
+export function vent(rooms, name) {
+  const r = (rooms || []).find((x) => String(x.name || "").toLowerCase() === String(name || "").toLowerCase());
+  const v = r?.ventilation;
+  if (!v) return "";
+  return v.power === "on" ? `🌀 on${v.preset && v.preset !== "normal" ? ", " + v.preset : ""}` : "🌀 off";
+}
 
 class NinaTuyaCard extends Base {
   get css() {
@@ -104,8 +112,12 @@ class NinaTuyaCard extends Base {
         if (r.temperature == null && r.humidity == null) continue;
         const t = r.temperature != null ? `<b>${r.temperature.toFixed(1)}°</b>` : "";
         const h = r.humidity != null ? ` ${Math.round(r.humidity)} %` : "";
-        parts.push(`${esc(s.name)} ${t}${h}${r.online === false ? " (offline)" : ""}`);
+        const v = vent(st.rooms, s.name);
+        parts.push(`${esc(s.name)} ${t}${h}${r.online === false ? " (offline)" : ""}${v ? " " + esc(v) : ""}`);
       }
+      const named = new Set((st.sensors || []).map((s) => String(s.name || "").toLowerCase()));
+      for (const rm of st.rooms || []) // a room with a ventilation unit and no sensor: its ventilation alone
+        if (rm.ventilation && !named.has(String(rm.name).toLowerCase())) parts.push(`${esc(rm.name)} ${esc(vent(st.rooms, rm.name))}`);
       q(".sub").innerHTML = parts.length ? parts.join(" · ") : "no sensor yet";
       return;
     }
@@ -125,7 +137,8 @@ class NinaTuyaCard extends Base {
       const t = r.temperature != null ? `${r.temperature.toFixed(1)}°` : "–";
       const h = r.humidity != null ? `${Math.round(r.humidity)} %` : "";
       const when = r.updated ? new Date(r.updated * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
-      d.innerHTML = big ? `<div class="t">${t}</div><div class="n"><b>${esc(s.name)}</b> <span class="h">${h}${r.battery ? " · battery " + esc(r.battery) : ""}</span>
+      const v = set ? "" : vent(st.rooms, s.name);
+      d.innerHTML = big ? `<div class="t">${t}</div><div class="n"><b>${esc(s.name)}</b> <span class="h">${h}${r.battery ? " · battery " + esc(r.battery) : ""}${v ? " · " + esc(v) : ""}</span>
         <div class="id">${when ? "reported " + when : ""}${set ? " · " + esc(s.id) : ""}${r.online === false ? " · offline" : ""}</div>
         ${s.error ? `<div class="e">${esc(s.error)}</div>` : ""}</div>`
         : `<div class="t">${t}</div><div class="n"><b>${esc(s.name)}</b> <span class="h">${h}${r.online === false ? " · offline" : ""}</span></div>`;
@@ -135,6 +148,15 @@ class NinaTuyaCard extends Base {
         d.append(b);
       }
       box.append(d);
+    }
+    if (!set) { // a room with a ventilation unit and no sensor: its own row
+      const named = new Set(ss.map((s) => String(s.name || "").toLowerCase()));
+      for (const rm of st.rooms || []) {
+        if (!rm.ventilation || named.has(String(rm.name).toLowerCase())) continue;
+        const d = document.createElement("div"); d.className = "s";
+        d.innerHTML = `<div class="t">🌀</div><div class="n"><b>${esc(rm.name)}</b> <span class="h">${esc(vent(st.rooms, rm.name).replace("🌀 ", "ventilation "))}</span></div>`;
+        box.append(d);
+      }
     }
   }
 }
