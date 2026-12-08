@@ -237,6 +237,10 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 		!strings.Contains(d, `{"kind":"thermometer","name":"TH sensor","room":"office","temperature":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","humidity":"sensor.tuya_bfa75f76ed436d0166bjen_humidity"}`) {
 		t.Errorf("its devices for her home: %s %v", d, err)
 	}
+	// it keeps no clock of her world's (no settle of its own): not watch, so Nina keeps it when it is her home's first
+	if got, _ := p.Tool("nina_home_wire", []byte(`{"map":"{}","map_path":""}`)); got != `{"device":true}` {
+		t.Errorf("what it brings her home: %s", got)
+	}
 	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"off","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
 		t.Errorf("her rule's off: %s", got)
 	}
