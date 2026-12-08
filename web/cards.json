@@ -1,9 +1,9 @@
 {
   "plugin": "tuya",
   "title": "Sensors",
-  "_doc": "The tuya plugin's cards (nina-live docs/design/plugin-cards.md): its module web/tuya-card.js defines nina-tuya-card, on her Home page (the readings) and on her Settings (settings: true: the Tuya project and the sensors by device ID). The card calls the plugin's process through her panel (plugin_call) and hears its tuya_state events.",
+  "_doc": "The tuya plugin's cards (nina-live docs/design/plugin-cards.md): its module web/tuya-card.js defines nina-tuya-card, on her Settings (settings: true: the Smart Life sign-in, the sensors by device ID, the account's devices and their rooms). No card of its own on her Home page (the maintainer, 2026-12-08: 'card should be from Nina'): its readings reach her world, and her own Sensors card (nina-ha-integration nina-sensors-card.js, over nina-live's rooms.nina line) shows her rooms whichever plugin provides them. The card calls the plugin's process through her panel (plugin_call) and hears its tuya_state events.",
   "modules": ["tuya-card.js"],
-  "home": [["nina-tuya-card", {}]],
+  "home": [],
   "pages": [],
   "settings": [["nina-tuya-card", {"settings": true}]],
   "tools": {"tuya_sensors": "home"}

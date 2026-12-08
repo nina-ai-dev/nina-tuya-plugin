@@ -1,10 +1,10 @@
 # nina-tuya-plugin: the person's Tuya sensors for Nina (a temperature and humidity sensor like the TH01Y), read from
 # Tuya's cloud: a battery Wi-Fi sensor on its stock firmware sleeps and talks only to it (pero, 2026-12-03: three
-# captures on the LAN, nothing from it). A module in her process; its cards on her Settings (the project, the sensors by device
-# ID) and on her Home page (the readings).
+# captures on the LAN, nothing from it). A module in her process; its card on her Settings (the project, the sensors by device
+# ID, the devices' rooms); its readings on her own Sensors card (her rooms from her world), not a card of its own.
 name: tuya
 kind: endpoints                 # no Metis domain of its own: its readings are lines in her world, its tool her tasks'
-version: 0.5.3
+version: 0.5.4
 line: "your Tuya devices: lights, switches and sensors from your Smart Life account (its user code and a QR code)"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md): her
   wasm: nina-tuya.wasm          # HTTP, JSON, crypto, QR codes and its settings; its release carries nina-tuya.wasm
@@ -37,4 +37,4 @@ module:                         # a WASM module in Nina's own process, on her co
     - name: tuya_sensors
       description: "The person's Tuya devices now (an older name of tuya_devices). Read only."
       input_schema: {type: object, properties: {}}
-web: web/cards.json             # nina-tuya-card: Settings (settings: true) and Home
+web: web/cards.json             # nina-tuya-card: Settings (settings: true); none on Home (her own Sensors card)
