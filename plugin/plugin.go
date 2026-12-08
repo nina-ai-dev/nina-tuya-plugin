@@ -459,8 +459,12 @@ func (p *Plugin) Tool(name string, args []byte) (string, error) {
 	case "nina_home_discover": // hers (home.go): its devices for her home's map
 		b, err := p.homeDevices()
 		return string(b), err
-	case "nina_home_wire": // its home's map is hers: it brings commands to its devices and their readings
-		return `{"device":true,"watch":true}`, nil
+	case "nina_home_wire": // its home's map is hers: it brings commands to its devices and their readings. No watch:
+		// it sends her world no settle (nina-live app/remotehome.go: watch says a provider keeps her world's clock),
+		// so as her home's first provider (the office: tuya with the host plugin) her world's clock is her own second.
+		// It said watch before nina-live wired every provider's readings (2026-12-07); in the office her world then
+		// never settled: no line of a room's temperature to her voice, nothing fading with time.
+		return `{"device":true}`, nil
 	case "nina_home_do":
 		return p.homeDo(args), nil
 	}
