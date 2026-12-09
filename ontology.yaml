@@ -1,0 +1,15 @@
+# Tuya tied to Nina's ontology (nina-narratives methodology/ONTOLOGY-FIRST.md; checked by ontology/providers.py).
+ontology: nina_ontology
+entities:
+  light: {class: device}
+  switch: {class: device}
+  thermometer: {class: device}
+tools:
+  tuya_devices: read
+  tuya_sensors: read
+  # a light or a switch on, off, or a light's brightness: what works there is a function of the home, whichever it is
+  tuya_control: {class: function, by: action, deeds: {"on": begin, "off": end, brightness: set}}
+readings:
+  temperature: {quality: temperature, sphere: here}
+  humidity: {quality: humidity, sphere: here}
+  battery: own
