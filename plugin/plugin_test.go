@@ -27,7 +27,10 @@ func ordered(h map[string]string) []string {
 
 // smartLife is Tuya's sharing API with one account (user code UC1) and one TH sensor; the sign-in is confirmed once
 // scanned is true. Its requests are opened and checked with the tuya package's own crypto (tested against Tuya's SDK).
-func smartLife(scanned *atomic.Bool) *httptest.Server {
+// Unplugged (if given): the light switched off at the wall, as Tuya's cloud tells it: listed offline, its details
+// still its last state, online included, and its commands refused with 2001.
+func smartLife(scanned *atomic.Bool, unplugged ...*atomic.Bool) *httptest.Server {
+	off := func() bool { return len(unplugged) > 0 && unplugged[0].Load() }
 	var mu sync.Mutex
 	light := map[string]string{"switch_led": "false", "bright_value_v2": "10"} // the light's data points (its commands set them)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +76,7 @@ func smartLife(scanned *atomic.Bool) *httptest.Server {
 		case r.URL.Path == "/v1.0/m/life/users/homes":
 			answer(`[{"ownerId":"h1","name":"Home"}]`)
 		case r.URL.Path == "/v1.0/m/life/ha/home/devices" && params["homeId"] == "h1":
-			answer(`[{"id":"bfa75f76ed436d0166bjen","name":"TH sensor","category":"wsdcg","online":true},{"id":"bfae7cdac7f189f072g2jp","name":"Light","category":"dj","online":true}]`)
+			answer(`[{"id":"bfa75f76ed436d0166bjen","name":"TH sensor","category":"wsdcg","online":true},{"id":"bfae7cdac7f189f072g2jp","name":"Light","category":"dj","online":` + fmt.Sprint(!off()) + `}]`)
 		case r.URL.Path == "/v1.0/m/life/ha/devices/detail":
 			var ds []string
 			mu.Lock()
@@ -89,6 +92,8 @@ func smartLife(scanned *atomic.Bool) *httptest.Server {
 			}
 			mu.Unlock()
 			answer("[" + strings.Join(ds, ",") + "]")
+		case r.URL.Path == "/v1.1/m/thing/bfae7cdac7f189f072g2jp/commands" && r.Method == "POST" && off():
+			fmt.Fprint(w, `{"success":false,"code":2001,"msg":"2001"}`)
 		case r.URL.Path == "/v1.1/m/thing/bfae7cdac7f189f072g2jp/commands" && r.Method == "POST":
 			p, err := tuya.Decrypt(nh, body, secret)
 			var c struct {

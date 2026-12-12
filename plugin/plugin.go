@@ -274,6 +274,7 @@ func (p *Plugin) refresh() {
 			failed = err
 		} else {
 			p.things = things
+			p.reachable()
 		}
 		if asked || len(ids) > 0 {
 			p.outcome(failed) // its link, as this round says (health.go)
@@ -294,6 +295,41 @@ func (p *Plugin) refresh() {
 		}
 		p.toHome()
 	}
+	p.event()
+}
+
+// reachable: a device is online only when both of Tuya's lists say so. Its device list says whether the cloud reaches
+// it; its details keep the last state it reported, online included (Pascal, 2026-12-12: a light switched off at the
+// wall was listed offline while its details still said online and on 90 %, and its commands were refused with 2001).
+// While the two disagree, the list is read again next round, so a device back on is seen online within one more.
+func (p *Plugin) reachable() {
+	for i := range p.things {
+		for _, d := range p.devices {
+			if d.ID == p.things[i].ID && !d.Online && p.things[i].Online {
+				p.things[i].Online = false
+				p.listed = time.Time{}
+			}
+		}
+	}
+}
+
+// unreached: Tuya's cloud answered a command to the device with 2001, the device offline (its power or its Wi-Fi):
+// taken as offline in both lists now, so her world is told it unavailable (it stops believing it on or off) and
+// her card shows it, until Tuya lists it online again.
+func (p *Plugin) unreached(id string) {
+	for i := range p.devices {
+		if p.devices[i].ID == id {
+			p.devices[i].Online = false
+		}
+	}
+	for i := range p.things {
+		if p.things[i].ID == id {
+			p.things[i].Online = false
+			p.observe("tuya_"+id, p.line(p.things[i]))
+		}
+	}
+	p.listed = time.Time{}
+	p.toHome()
 	p.event()
 }
 
@@ -417,6 +453,10 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 		return "", errors.New("on, off or brightness")
 	}
 	p.outcome(err)
+	if te := (*tuya.Error)(nil); errors.As(err, &te) && te.Code == "2001" {
+		p.unreached(t.ID)
+		return "", errors.New(p.label(t) + " is offline: Tuya's cloud does not reach it (its power or its Wi-Fi)")
+	}
 	if err != nil {
 		return "", err
 	}
