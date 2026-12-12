@@ -72,6 +72,11 @@ class NinaTuyaCard extends Base {
     if (st.qr) { qr.style.display = "block"; qr.querySelector("img").src = st.qr; } else qr.style.display = "none";
     if (st.login === "done" && !st.error) q(".pm").textContent = "";
     if (st.error) { q(".pm").classList.add("err"); q(".pm").textContent = st.error; }
+    // its link (the plugin's own self-check): its sign-in refused or Tuya's cloud out of reach, with what fixes it
+    const link = st.link ? `${st.link_why}: ${st.link_fix}` : "";
+    if (link) { q(".pm").classList.add("err"); q(".pm").textContent = link; }
+    else if (this.link && q(".pm").textContent === this.link) q(".pm").textContent = "";
+    this.link = link;
     const devs = q(".devs"); devs.replaceChildren();
     const offer = (st.devices || []).filter((d) => !have.has(d.id)).sort((a, b) => SENSORS.has(b.category) - SENSORS.has(a.category));
     q(".dh").style.display = inn && offer.length ? "" : "none";

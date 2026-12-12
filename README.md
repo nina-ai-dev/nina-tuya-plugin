@@ -38,3 +38,18 @@ minutes). `plugin/` is the plugin, `tuya/` Tuya's protocol, `cmd/nina-tuya` the 
 exports); tests run natively on `internal/native`, Nina's facilities in Go. Its settings are kept by Nina (mode 600).
 Every five minutes each sensor's reading goes into her world ("sensor office: 21.4 °C, 48 % humidity, battery high
 (12 min ago)") and to its card; her tasks get `tuya_sensors`.
+## Its own self-check
+
+It tells Nina the state of its link to Tuya's cloud (`tell("plugin_health")`, nina-live `wasmplug/ABI.md` and
+`docs/design/plugin-health.md`), when it changes and once after its start:
+
+| link | when | what the person can do |
+|---|---|---|
+| `well` | Tuya answered a request of the signed-in account | |
+| `unsigned` | there is no sign-in, or Tuya refuses it: its token, its signature, its renewal | sign in again on her Settings, Tuya |
+| `unreachable` | Tuya's cloud gave no answer twice in a row (the network, or a 5xx); the second reading is asked twenty seconds after the first, so one dropped connection is not said | check her internet connection; she asks again by herself |
+
+An access token Tuya ends before its time is renewed once and the request asked again: only a renewal Tuya refuses
+is `unsigned`. Its words (`why`, `fix`) never carry a token or a request's URL (a renewal's URL has the refresh
+token: `tuya.NoURL`). Her world then puts its devices down with the reason, her rules get `plugin(tuya, K)`, and the
+person is told once each way. Tests: `plugin/health_test.go`, against a fake cloud with made-up tokens.

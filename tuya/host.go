@@ -2,6 +2,7 @@ package tuya
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -108,3 +109,35 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return "Tuya: " + e.Msg + " (code " + e.Code + ")" }
+
+// signIn: the refusal is of the sign-in itself, not of this request: its signature (signed with the refresh token:
+// 1004 "sign invalid" is what a sign-in ended elsewhere answers, as Home Assistant's integration reads it) or its
+// token (1010 expired, 1011 invalid, 1012 its status).
+func (e *Error) signIn() bool {
+	return e.Code == "1004" || e.Code == "1010" || e.Code == "1011" || e.Code == "1012"
+}
+
+// Unsigned: the account's sign-in no longer works: Tuya refuses its token, or will not renew it. The person signs in
+// again (her Settings, Tuya); nothing here cures it.
+type Unsigned struct{ Why string }
+
+func (e *Unsigned) Error() string { return e.Why }
+
+// Unreachable: Tuya's cloud gave no answer (the network, or its servers failing). The sign-in may be as good as it
+// was; the next reading tries again.
+type Unreachable struct{ Why string }
+
+func (e *Unreachable) Error() string { return e.Why }
+
+// NoURL is a network failure's words without the request's URL: Go's and Nina's name it (http: Get "https://…": dial
+// tcp …), and a renewal's URL carries the refresh token. What is left is the cause (dial tcp …: no such host).
+func NoURL(s string) string {
+	if i := strings.LastIndexByte(s, '"'); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.TrimSpace(strings.TrimLeft(s, ": "))
+	if s == "" || strings.Contains(s, "://") {
+		return "no answer"
+	}
+	return s
+}

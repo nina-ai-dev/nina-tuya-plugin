@@ -13,6 +13,8 @@
 //     and to her screens;
 //   - Tools for her tasks: tuya_devices (every device of the account now, in words), tuya_control (a light or switch
 //     on, off, or its brightness).
+//   - its own self-check (health.go): its link to Tuya's cloud told to her when it changes (plugin_health: well,
+//     unsigned, unreachable), so her world, her rules and the person know why its devices are away.
 //
 // Every device of the account is discovered by Home Assistant's Tuya tables (tuya/things.go): its lights, switches,
 // sensors and binary sensors, each read and said in her world ("light bedroom (LED_Geiling lights): on, 40 %").
@@ -56,6 +58,9 @@ type Plugin struct {
 	listed           time.Time       // when
 	things           []tuya.Thing    // every device of the account now: its entities and state (tuya/things.go)
 	sent             map[string]sent // her world: each entity's state as last given (home.go)
+	link, toldLink   health          // its link to Tuya's cloud as its calls say, and as Nina was last told (health.go)
+	misses           int             // calls in a row that Tuya's cloud did not answer
+	tellAfter        time.Time       // her refusal of plugin_health: asked again from then
 }
 
 var cfgBuf [64 << 10]byte
@@ -73,12 +78,14 @@ func (p *Plugin) Start() error {
 	}
 	p.nextRead = p.H.Now().Add(5 * time.Second)
 	n, err := p.H.ConfigGet(cfgBuf[:])
-	if err != nil || n == 0 {
+	if err != nil {
 		return err
 	}
 	b := cfgBuf[:n]
 	if p.account = tuya.TokenAt(p.H, b, "account"); p.account != nil {
 		p.cli = p.client(*p.account)
+	} else {
+		p.signedOut("not signed in to Smart Life yet")
 	}
 	p.sensors = nil
 	for i, c := 0, tuya.Count(p.H, b, "sensors"); i < c; i++ {
@@ -137,6 +144,11 @@ func (p *Plugin) State() []byte {
 	}
 	b = tuya.Quote(append(b, `],"error":`...), p.err)
 	b = tuya.Quote(append(b, `,"login":`...), p.login)
+	if p.link.link != "" && p.link.link != "well" && p.cli != nil { // its sign-in refused, Tuya's cloud out of reach: said on its card
+		b = tuya.Quote(append(b, `,"link":`...), p.link.link)
+		b = tuya.Quote(append(b, `,"link_why":`...), p.link.why)
+		b = tuya.Quote(append(b, `,"link_fix":`...), p.link.fix)
+	}
 	if p.account != nil {
 		who := p.account.Username
 		if who == "" {
@@ -230,6 +242,7 @@ func (p *Plugin) Tick(now time.Time) {
 		p.nextRead = now.Add(max(p.Every, time.Minute))
 		p.refresh()
 	}
+	p.tellHealth() // what she did not take yet (she was starting)
 }
 
 // refresh reads every device of the account (listed again every half hour), tells her world each one's line and her
@@ -237,9 +250,12 @@ func (p *Plugin) Tick(now time.Time) {
 func (p *Plugin) refresh() {
 	if p.cli != nil {
 		now := p.H.Now()
+		asked, failed := false, error(nil) // whether Tuya's cloud was asked in this round, and what it last failed with
 		if p.devices == nil || now.Sub(p.listed) > 30*time.Minute {
+			asked = true
 			if err := p.list(); err != nil {
 				p.H.Log("its devices: " + err.Error())
+				failed = err
 			}
 		}
 		var ids []string
@@ -254,8 +270,12 @@ func (p *Plugin) refresh() {
 		things, err := p.cli.Things(ids)
 		if err != nil {
 			p.H.Log("reading its devices: " + err.Error())
+			failed = err
 		} else {
 			p.things = things
+		}
+		if asked || len(ids) > 0 {
+			p.outcome(failed) // its link, as this round says (health.go)
 		}
 		got, errs := map[string]tuya.Reading{}, map[string]string{}
 		for _, s := range p.sensors {
@@ -395,6 +415,7 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 	default:
 		return "", errors.New("on, off or brightness")
 	}
+	p.outcome(err)
 	if err != nil {
 		return "", err
 	}
@@ -430,7 +451,9 @@ func (p *Plugin) listDevices() error {
 	if p.cli == nil {
 		return errors.New("not signed in to Smart Life yet")
 	}
-	if err := p.list(); err != nil {
+	err := p.list()
+	p.outcome(err)
+	if err != nil {
 		return err
 	}
 	p.event()
@@ -524,6 +547,7 @@ func (p *Plugin) UI(method, path string, body []byte) (int, []byte) {
 		p.event()
 	case "/ui/logout":
 		p.account, p.cli, p.devices, p.readings, p.login, p.qr, p.err = nil, nil, nil, nil, "", "", ""
+		p.signedOut("signed out of Smart Life on her Settings")
 		if err := p.save(); err != nil {
 			return fail(500, err.Error())
 		}

@@ -162,3 +162,19 @@ func TestALineSaysTheReading(t *testing.T) {
 		t.Errorf("CONTROL: %q", got)
 	}
 }
+
+// A network failure's words lose the request's URL (a renewal's carries the refresh token) and keep the cause.
+// CONTROL: words with no URL stay as they are.
+func TestNoURL(t *testing.T) {
+	for in, want := range map[string]string{
+		`http: Get "https://apigw.tuyaeu.com/v1.0/m/token/REFRESH?x=1": dial tcp: lookup apigw.tuyaeu.com: no such host`: "dial tcp: lookup apigw.tuyaeu.com: no such host",
+		`Get "http://127.0.0.1:1/v1.0/m/token/REFRESH": EOF`:                                                             "EOF",
+		`Get "https://apigw.tuyaeu.com/v1.0/m/token/REFRESH"`:                                                            "no answer",
+		`no answer from https://apigw.tuyaeu.com/v1.0/m/token/REFRESH`:                                                   "no answer",
+		"needs 2000000 bytes": "needs 2000000 bytes",
+	} {
+		if got := NoURL(in); got != want {
+			t.Errorf("NoURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

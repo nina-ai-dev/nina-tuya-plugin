@@ -231,11 +231,26 @@ func (c *Client) requestBody(method, path string, params []string, body []byte) 
 }
 
 func (c *Client) send(method, path string, params []string, body []byte, renewing bool) (result []byte, t int64, err error) {
-	if !renewing {
-		if err := c.renew(); err != nil {
-			return nil, 0, err
-		}
+	if renewing {
+		return c.once(method, path, params, body)
 	}
+	if err := c.renew(false); err != nil {
+		return nil, 0, err
+	}
+	result, t, err = c.once(method, path, params, body)
+	if _, refused := err.(*Unsigned); refused {
+		// its access token refused before its time (her clock, or Tuya ended it early): renewed once and asked again.
+		// A sign-in that is over fails its renewal too, and that is the answer
+		if err := c.renew(true); err != nil {
+			return nil, t, err
+		}
+		return c.once(method, path, params, body)
+	}
+	return result, t, err
+}
+
+// once is one signed, encrypted request with the token as it is.
+func (c *Client) once(method, path string, params []string, body []byte) (result []byte, t int64, err error) {
 	h, tok := c.H, c.tok
 	rid := uuid4(h)
 	secret, hashKey := RequestSecret(h, rid, tok.RefreshToken)
@@ -279,9 +294,14 @@ func (c *Client) send(method, path string, params []string, body []byte, renewin
 	}
 	status, b, err := callBody(h, method, u, payload, set...)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, &Unreachable{"Tuya's cloud could not be reached (" + NoURL(err.Error()) + ")"}
 	}
-	if status != 200 {
+	switch {
+	case status == 401 || status == 403:
+		return nil, 0, &Unsigned{"Tuya refused its sign-in (" + strconv.Itoa(status) + ")"}
+	case status >= 500:
+		return nil, 0, &Unreachable{"Tuya's cloud is failing (" + strconv.Itoa(status) + ")"}
+	case status != 200:
 		return nil, 0, errors.New("Tuya: " + strconv.Itoa(status) + " " + clip(string(b), 120))
 	}
 	if Str(h, b, "success") == "" {
@@ -289,7 +309,11 @@ func (c *Client) send(method, path string, params []string, body []byte, renewin
 	}
 	t = Int(h, b, "t")
 	if Str(h, b, "success") != "true" {
-		return nil, t, &Error{Str(h, b, "code"), Str(h, b, "msg")}
+		e := &Error{Str(h, b, "code"), Str(h, b, "msg")}
+		if e.signIn() {
+			return nil, t, &Unsigned{"Tuya refused its sign-in: " + e.Msg + " (code " + e.Code + ")"}
+		}
+		return nil, t, e
 	}
 	res := Raw(h, b, "result")
 	if len(res) == 0 || string(res) == "null" {
@@ -309,18 +333,26 @@ func clip(s string, n int) string {
 	return s
 }
 
-// renew: the access token renewed a minute before it expires (its refresh token: GET /v1.0/m/token/<refresh>).
-func (c *Client) renew() error {
-	if c.tok.ExpireMS-60_000 > c.H.Now().UnixMilli() {
+// renew: the access token renewed a minute before it expires (its refresh token: GET /v1.0/m/token/<refresh>), or
+// now when forced. A renewal Tuya refuses is a sign-in that is over (Unsigned: the person signs in again); one that
+// got no answer is Tuya's cloud out of reach (Unreachable: the sign-in may be as good as it was).
+func (c *Client) renew(force bool) error {
+	if !force && c.tok.ExpireMS-60_000 > c.H.Now().UnixMilli() {
 		return nil
 	}
 	r, t, err := c.request("GET", "/v1.0/m/token/"+Escape(c.tok.RefreshToken), nil, true)
-	if err != nil {
-		return errors.New("the sign-in could not be renewed (sign in again): " + err.Error())
+	switch e := err.(type) {
+	case nil:
+	case *Unreachable:
+		return &Unreachable{"its sign-in could not be renewed: " + e.Why}
+	case *Unsigned:
+		return e // Tuya's own words for it
+	default:
+		return &Unsigned{"its sign-in could not be renewed (sign in again): " + err.Error()}
 	}
 	at := Str(c.H, r, "accessToken")
 	if at == "" {
-		return errors.New("the sign-in could not be renewed (sign in again)")
+		return &Unsigned{"its sign-in could not be renewed (sign in again)"}
 	}
 	if t == 0 {
 		t = c.H.Now().UnixMilli()
