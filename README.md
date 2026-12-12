@@ -46,10 +46,13 @@ It tells Nina the state of its link to Tuya's cloud (`tell("plugin_health")`, ni
 | link | when | what the person can do |
 |---|---|---|
 | `well` | Tuya answered a request of the signed-in account | |
-| `unsigned` | there is no sign-in, or Tuya refuses it: its token, its signature, its renewal | sign in again on her Settings, Tuya |
+| `unset` | there is no sign-in: never one, or the person signed out on its card. Nothing failed: the person is told nothing, its devices are away, its card says "not set up yet" | sign in on her Settings, Tuya (the Smart Life user code and its QR code) |
+| `unsigned` | Tuya refuses the sign-in there is: its token, its signature, its renewal | sign in again on her Settings, Tuya |
 | `unreachable` | Tuya's cloud gave no answer twice in a row (the network, or a 5xx); the second reading is asked twenty seconds after the first, so one dropped connection is not said | check her internet connection; she asks again by herself |
 
 An access token Tuya ends before its time is renewed once and the request asked again: only a renewal Tuya refuses
 is `unsigned`. Its words (`why`, `fix`) never carry a token or a request's URL (a renewal's URL has the refresh
 token: `tuya.NoURL`). Her world then puts its devices down with the reason, her rules get `plugin(tuya, K)`, and the
-person is told once each way. Tests: `plugin/health_test.go`, against a fake cloud with made-up tokens.
+person is told once each way (of `unset`, nothing). A Nina from before the value `unset` (she refuses it) is told
+nothing of a plugin not set up, asked once, and never `unsigned` in its place. Tests: `plugin/health_test.go`,
+against a fake cloud with made-up tokens.

@@ -14,7 +14,7 @@
 //   - Tools for her tasks: tuya_devices (every device of the account now, in words), tuya_control (a light or switch
 //     on, off, or its brightness).
 //   - its own self-check (health.go): its link to Tuya's cloud told to her when it changes (plugin_health: well,
-//     unsigned, unreachable), so her world, her rules and the person know why its devices are away.
+//     unset, unsigned, unreachable), so her world, her rules and the person know why its devices are away.
 //
 // Every device of the account is discovered by Home Assistant's Tuya tables (tuya/things.go): its lights, switches,
 // sensors and binary sensors, each read and said in her world ("light bedroom (LED_Geiling lights): on, 40 %").
@@ -61,6 +61,7 @@ type Plugin struct {
 	link, toldLink   health          // its link to Tuya's cloud as its calls say, and as Nina was last told (health.go)
 	misses           int             // calls in a row that Tuya's cloud did not answer
 	tellAfter        time.Time       // her refusal of plugin_health: asked again from then
+	unsetRefused     bool            // she refused the link value unset (an older Nina): not told again (health.go)
 }
 
 var cfgBuf [64 << 10]byte
@@ -144,7 +145,7 @@ func (p *Plugin) State() []byte {
 	}
 	b = tuya.Quote(append(b, `],"error":`...), p.err)
 	b = tuya.Quote(append(b, `,"login":`...), p.login)
-	if p.link.link != "" && p.link.link != "well" && p.cli != nil { // its sign-in refused, Tuya's cloud out of reach: said on its card
+	if p.link.link != "" && p.link.link != "well" { // not set up, its sign-in refused, Tuya's cloud out of reach: said on its card
 		b = tuya.Quote(append(b, `,"link":`...), p.link.link)
 		b = tuya.Quote(append(b, `,"link_why":`...), p.link.why)
 		b = tuya.Quote(append(b, `,"link_fix":`...), p.link.fix)

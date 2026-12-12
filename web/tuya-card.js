@@ -65,7 +65,9 @@ class NinaTuyaCard extends Base {
     const q = (x) => this.root.querySelector(x), box = q(".sensors");
     const have = new Set((st.sensors || []).map((s) => s.id));
     const inn = !!st.signed_in;
-    q(".acct").innerHTML = inn ? `signed in to Smart Life as <b>${esc(st.account)}</b>` : "not signed in to Smart Life";
+    // not set up (its link unset: no sign-in yet, or signed out here) is no fault: said where the account is, not as an error
+    const unset = st.link === "unset";
+    q(".acct").innerHTML = inn ? `signed in to Smart Life as <b>${esc(st.account)}</b>` : unset ? `not set up yet: ${esc(st.link_why)}. To set it up: ${esc(st.link_fix)}` : "not signed in to Smart Life";
     q(".out").style.display = inn ? "none" : "";
     this.root.querySelectorAll(".in").forEach((e) => (e.style.display = inn ? "" : "none"));
     const qr = q(".qr");
@@ -73,7 +75,7 @@ class NinaTuyaCard extends Base {
     if (st.login === "done" && !st.error) q(".pm").textContent = "";
     if (st.error) { q(".pm").classList.add("err"); q(".pm").textContent = st.error; }
     // its link (the plugin's own self-check): its sign-in refused or Tuya's cloud out of reach, with what fixes it
-    const link = st.link ? `${st.link_why}: ${st.link_fix}` : "";
+    const link = st.link && !unset ? `${st.link_why}: ${st.link_fix}` : "";
     if (link) { q(".pm").classList.add("err"); q(".pm").textContent = link; }
     else if (this.link && q(".pm").textContent === this.link) q(".pm").textContent = "";
     this.link = link;

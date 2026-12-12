@@ -296,28 +296,39 @@ func TestACloudOutOfReachIsToldUnreachableAndBackWell(t *testing.T) {
 }
 
 // starting is a Nina that does not take its word yet (her home's plugin is started before her): refused, "tell again".
+// With other set she is a Nina from before plugin_health; with older, one from before the link value unset (her
+// main's words at 44a9279), who takes the other values.
 type starting struct {
 	*native.Host
 	refuse int
 	other  bool
+	older  bool
+	asked  []string // the link of every plugin_health she was asked to take
 }
 
 func (s *starting) Tell(action string, arg []byte) error {
-	if action == "plugin_health" && s.refuse > 0 {
-		s.refuse--
-		if s.other {
-			return errors.New("no action plugin_health")
+	if action == "plugin_health" {
+		var a said
+		json.Unmarshal(arg, &a)
+		s.asked = append(s.asked, a.Link)
+		if s.older && a.Link == "unset" {
+			return errors.New(`plugin_health: link "unset": well, unsigned, unreachable or refused`)
 		}
-		return errors.New("plugin_health: she is not taking it yet (she is starting): tell again")
+		if s.refuse > 0 {
+			s.refuse--
+			if s.other {
+				return errors.New("no action plugin_health")
+			}
+			return errors.New("plugin_health: she is not taking it yet (she is starting): tell again")
+		}
 	}
 	return s.Host.Tell(action, arg)
 }
 
-// With no sign-in it says so at its start: unsigned, and where to sign in. A Nina who is starting refuses its word
-// ("tell again"): it tells her at its next ticks until she takes it, once. Signing out on its card is unsigned too.
-// CONTROL: a Nina from before plugin_health (another refusal) is asked again a minute on, not every second, and her
-// log gets one line.
-func TestNoSignInIsToldAtItsStartAndAgainUntilSheTakesIt(t *testing.T) {
+// With no sign-in it says so at its start: unset (not set up: no news to the person), and where to sign in. A Nina
+// who is starting refuses its word ("tell again"): it tells her at its next ticks until she takes it, once. Signing
+// out on its card is unset too: the account is gone, nothing was refused. Its card's state says the same.
+func TestNoSignInIsUnsetToldAtItsStartAndAgainUntilSheTakesIt(t *testing.T) {
 	h := &starting{Host: &native.Host{Clock: time.Now()}, refuse: 2}
 	p := &Plugin{H: h}
 	if err := p.Start(); err != nil {
@@ -331,24 +342,13 @@ func TestNoSignInIsToldAtItsStartAndAgainUntilSheTakesIt(t *testing.T) {
 		p.Tick(h.Clock)
 	}
 	hs, _ := healthTold(h.Host)
-	if len(hs) != 1 || hs[0].Link != "unsigned" || hs[0].Why != "not signed in to Smart Life yet" || !strings.HasPrefix(hs[0].Fix, "sign in on her Settings, Tuya") {
+	if len(hs) != 1 || hs[0].Link != "unset" || hs[0].Why != "not signed in to Smart Life yet" || !strings.HasPrefix(hs[0].Fix, "sign in on her Settings, Tuya") {
 		t.Fatalf("no sign-in at its start: %+v", hs)
 	}
-
-	old := &starting{Host: &native.Host{Clock: time.Now()}, refuse: 1 << 30, other: true}
-	q := &Plugin{H: old}
-	q.Start()
-	for i := 0; i < 50; i++ {
-		old.Clock = old.Clock.Add(time.Second)
-		q.Tick(old.Clock)
-	}
-	if asked := 1<<30 - old.refuse; asked != 1 || len(old.Logged) != 1 {
-		t.Errorf("CONTROL: an older Nina asked %d times in 50 s, logged %v", asked, old.Logged)
-	}
-	old.Clock = old.Clock.Add(15 * time.Second)
-	q.Tick(old.Clock)
-	if asked := 1<<30 - old.refuse; asked != 2 || len(old.Logged) != 1 {
-		t.Errorf("CONTROL: a minute on asked %d times, logged %v", asked, old.Logged)
+	var st map[string]any
+	json.Unmarshal(p.State(), &st)
+	if st["signed_in"] != false || st["link"] != "unset" || st["link_why"] != hs[0].Why || st["link_fix"] != hs[0].Fix {
+		t.Errorf("its card's state with no sign-in: %s", p.State())
 	}
 
 	c := newCloud()
@@ -356,11 +356,91 @@ func TestNoSignInIsToldAtItsStartAndAgainUntilSheTakesIt(t *testing.T) {
 	r := signedIn(t, c, 2*time.Hour)
 	r.after(6 * time.Second)
 	r.want("its first reading", "well")
+	if body := string(r.p.State()); strings.Contains(body, `"link"`) {
+		t.Errorf("CONTROL: its card's state when all is well names a link: %s", body)
+	}
 	if code, _ := call(r.p, "/ui/logout", nil); code != 200 {
 		t.Fatal("sign out")
 	}
-	hs = r.want("signed out on its card", "unsigned")
+	hs = r.want("signed out on its card", "unset")
 	if hs[0].Why != "signed out of Smart Life on her Settings" {
 		t.Errorf("its words: %+v", hs[0])
+	}
+}
+
+// A Nina from before the link value unset refuses it (400), and one from before plugin_health refuses the action:
+// she is told nothing of a plugin not set up, once asked and not again, her log gets one line, and "unsigned" is
+// never told in its place (she would tell the person the plugin is no longer signed in, of one never signed in).
+// The other values go to her as before. CONTROLS: a refusal of another value is asked again a minute on (a sign-in
+// Tuya refuses, to a Nina from before plugin_health); a Nina who knows the value is told it (the test above).
+func TestAnOlderNinaIsNotToldUnsetAndNeverUnsignedInItsPlace(t *testing.T) {
+	for _, old := range []*starting{
+		{Host: &native.Host{Clock: time.Now()}, older: true},
+		{Host: &native.Host{Clock: time.Now()}, refuse: 1 << 30, other: true},
+	} {
+		q := &Plugin{H: old}
+		if err := q.Start(); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 600; i++ { // ten minutes of her ticks
+			old.Clock = old.Clock.Add(time.Second)
+			q.Tick(old.Clock)
+		}
+		if strings.Join(old.asked, ",") != "unset" || len(old.Logged) != 1 {
+			t.Errorf("an older Nina (before plugin_health: %v) was asked %v in ten minutes, her log %q", old.other, old.asked, old.Logged)
+		}
+		if hs, raw := healthTold(old.Host); len(hs) != 0 {
+			t.Errorf("an older Nina took %+v\n%s", hs, raw)
+		}
+	}
+
+	// signed in on a Nina from before the value: well and unsigned reach her; signing out (unset) does not, and
+	// signing out is not told as unsigned
+	c := newCloud()
+	defer c.srv.Close()
+	r := signedIn(t, c, 2*time.Hour)
+	old := &starting{Host: r.h, older: true}
+	r.p.H = old
+	r.after(6 * time.Second)
+	r.want("its first reading, to an older Nina", "well")
+	c.revoked = true
+	r.after(5 * time.Minute)
+	r.want("a sign-in Tuya refuses, to an older Nina", "unsigned")
+	if code, _ := call(r.p, "/ui/logout", nil); code != 200 {
+		t.Fatal("sign out")
+	}
+	for i := 0; i < 5; i++ {
+		r.after(time.Minute)
+	}
+	r.want("signed out on its card, to an older Nina")
+	if got := strings.Join(old.asked, ","); got != "well,unsigned,unset" {
+		t.Errorf("an older Nina was asked %s, want well,unsigned,unset (unset once, nothing after it)", got)
+	}
+
+	// CONTROL: another value refused by a Nina from before plugin_health is asked again a minute on, not every second
+	c2 := newCloud()
+	defer c2.srv.Close()
+	c2.revoked = true
+	notTold := func(h *native.Host) (n int) {
+		for _, l := range h.Logged {
+			if strings.HasPrefix(l, "its state not told") {
+				n++
+			}
+		}
+		return
+	}
+	r2 := signedIn(t, c2, 2*time.Hour)
+	before := &starting{Host: r2.h, refuse: 1 << 30, other: true}
+	r2.p.H = before
+	r2.after(6 * time.Second)
+	for i := 0; i < 50; i++ {
+		r2.after(time.Second)
+	}
+	if got := strings.Join(before.asked, ","); got != "unsigned" || notTold(r2.h) != 1 {
+		t.Fatalf("CONTROL: a Nina from before plugin_health was asked %s in 50 s, her log %q", got, r2.h.Logged)
+	}
+	r2.after(15 * time.Second)
+	if got := strings.Join(before.asked, ","); got != "unsigned,unsigned" || notTold(r2.h) != 1 {
+		t.Errorf("CONTROL: a minute on she was asked %s, her log %q", got, r2.h.Logged)
 	}
 }
