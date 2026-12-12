@@ -237,12 +237,31 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 		!strings.Contains(d, `{"kind":"thermometer","name":"TH sensor","room":"office","temperature":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","humidity":"sensor.tuya_bfa75f76ed436d0166bjen_humidity"}`) {
 		t.Errorf("its devices for her home: %s %v", d, err)
 	}
+	// the same as the semantic world's discovered event takes it (HOME-MODEL.md step 6): rooms by the person's names,
+	// each with its thermometer's readings; the light switched on and off, in its room
+	var w struct {
+		Home struct {
+			Rooms   []map[string]any `json:"rooms"`
+			Devices []map[string]any `json:"devices"`
+		} `json:"home"`
+	}
+	if err := json.Unmarshal([]byte(d), &w); err != nil || len(w.Home.Rooms) != 2 || len(w.Home.Devices) != 1 ||
+		w.Home.Devices[0]["room"] != "bedroom" || w.Home.Devices[0]["entity"] != "light.tuya_bfae7cdac7f189f072g2jp" ||
+		!strings.Contains(d, `{"uid":"office","name":"office","temperature":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","humidity":"sensor.tuya_bfa75f76ed436d0166bjen_humidity"}`) {
+		t.Errorf("its home for her world: %s %v", d, err)
+	}
 	// it keeps no clock of her world's (no settle of its own): not watch, so Nina keeps it when it is her home's first
 	if got, _ := p.Tool("nina_home_wire", []byte(`{"map":"{}","map_path":""}`)); got != `{"device":true}` {
 		t.Errorf("what it brings her home: %s", got)
 	}
 	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"off","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
 		t.Errorf("her rule's off: %s", got)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"act":"turn_on","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
+		t.Errorf("an order of the world's: %s", got)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"act":"turn_off","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
+		t.Errorf("an order of the world's: %s", got)
 	}
 	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"on","entity":"light.tuya_nothing"}`)); got != `{"ok":false}` {
 		t.Errorf("CONTROL: a light not its own: %s", got)

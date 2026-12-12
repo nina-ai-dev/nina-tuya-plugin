@@ -15,14 +15,14 @@ module:                         # a WASM module in Nina's own process, on her co
                                 # her tasks'); its readings go to her world
   tools:
     - name: nina_home_discover
-      description: "Nina's own: its devices for her home's map (each light and thermometer, its room)"
+      description: "Nina's own: its devices for her home's map (each light and thermometer, its room), and as the semantic world's discovered event takes them (home)"
       input_schema: {type: object, properties: {prev: {type: string}, overrides: {type: string}}}
     - name: nina_home_wire
       description: "Nina's own: what it brings when it is her home's only provider"
       input_schema: {type: object, properties: {map: {type: string}, map_path: {type: string}}}
     - name: nina_home_do
       description: "Nina's own: a rule's command to one of its lights (its entity)"
-      input_schema: {type: object, properties: {kind: {type: string}, role: {type: string}, op: {type: string}, entity: {type: string}}}
+      input_schema: {type: object, properties: {kind: {type: string}, role: {type: string}, op: {type: string}, entity: {type: string}, act: {type: string}}}
     - name: tuya_devices
       description: "The person's Tuya devices now (their Smart Life account): each light, switch and sensor, what it is and its state (on or off and its brightness; temperature, humidity, battery; offline when Tuya's cloud does not reach it). Read only."
       input_schema: {type: object, properties: {}}

@@ -86,13 +86,81 @@ func (p *Plugin) homeDevices() ([]byte, error) {
 	}
 	b = append(b, `],"summary":`...)
 	b = tuya.Quote(b, strconv.Itoa(len(p.things))+" devices, "+strconv.Itoa(rooms)+" with a room")
+	b = p.worldHome(append(b, `,"home":`...))
 	return append(b, '}'), nil
+}
+
+// worldHome: its devices as the semantic world's discovered event takes them (nina-narratives
+// methodology/HOME-MODEL.md step 6; its source is hers to give). It has no rooms of its own: a room is the person's
+// name for it (its uid that name in lower case), with the readings of the thermometer in it; a light in it is a
+// device switched on and off. A device the person gave no room is not her home's (as for her map).
+func (p *Plugin) worldHome(b []byte) []byte {
+	type room struct{ name, temp, hum string }
+	var order []string
+	rooms := map[string]*room{}
+	in := func(t tuya.Thing) *room {
+		name := strings.TrimSpace(p.room(t.ID))
+		if name == "" {
+			return nil
+		}
+		uid := strings.ToLower(name)
+		if rooms[uid] == nil {
+			rooms[uid] = &room{name: name}
+			order = append(order, uid)
+		}
+		return rooms[uid]
+	}
+	b = append(b, `{"devices":[`...)
+	n := 0
+	for _, t := range p.things {
+		r := in(t)
+		if r == nil {
+			continue
+		}
+		if e := actuator(t); e != nil && e.Kind == "light" {
+			if n > 0 {
+				b = append(b, ',')
+			}
+			n++
+			b = tuya.Quote(append(b, `{"uid":`...), t.ID)
+			b = tuya.Quote(append(b, `,"name":`...), t.Name)
+			b = tuya.Quote(append(b, `,"room":`...), strings.ToLower(r.name))
+			b = tuya.Quote(append(b, `,"kind":"light","entity":`...), entityOf("light", t.ID, ""))
+			b = append(b, `,"can":["power"],"read":{"power":{"off":"off","*":"on"}}}`...)
+		}
+		if classed(t, "temperature") != nil && r.temp == "" {
+			r.temp = entityOf("sensor", t.ID, "temperature")
+			if classed(t, "humidity") != nil {
+				r.hum = entityOf("sensor", t.ID, "humidity")
+			}
+		}
+	}
+	b = append(b, `],"rooms":[`...)
+	for i, uid := range order {
+		r := rooms[uid]
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = tuya.Quote(append(b, `{"uid":`...), uid)
+		b = tuya.Quote(append(b, `,"name":`...), r.name)
+		if r.temp != "" {
+			b = tuya.Quote(append(b, `,"temperature":`...), r.temp)
+		}
+		if r.hum != "" {
+			b = tuya.Quote(append(b, `,"humidity":`...), r.hum)
+		}
+		b = append(b, '}')
+	}
+	return append(b, `]}`...)
 }
 
 // homeDo: a rule's command to one of its lights (its entity): {"ok":…}.
 func (p *Plugin) homeDo(args []byte) string {
 	arg := func(k string) string { return strings.TrimSpace(tuya.Str(p.H, args, k)) }
 	entity, op := arg("entity"), arg("op")
+	if a := arg("act"); a == "turn_on" || a == "turn_off" { // an order of the world's (her subject packages)
+		op = strings.TrimPrefix(a, "turn_")
+	}
 	for _, t := range p.things {
 		if entityOf("light", t.ID, "") == entity && (op == "on" || op == "off") {
 			if _, err := p.control(t.ID, op, ""); err != nil {
