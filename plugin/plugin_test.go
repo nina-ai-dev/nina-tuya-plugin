@@ -242,6 +242,12 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 		!strings.Contains(d, `{"kind":"thermometer","name":"TH sensor","room":"office","temperature":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","humidity":"sensor.tuya_bfa75f76ed436d0166bjen_humidity"}`) {
 		t.Errorf("its devices for her home: %s %v", d, err)
 	}
+	// each device by its own label, its category, under every name tuya_control takes it by (its port's known_as
+	// names the kind: nina-live declares each name); the sensor too, whose category its port names no kind of
+	if !strings.Contains(d, `{"label":"dj","names":["bfae7cdac7f189f072g2jp","Light","bedroom","bedroom (Light)"]}`) ||
+		!strings.Contains(d, `{"label":"wsdcg","names":["bfa75f76ed436d0166bjen","TH sensor","office","office (TH sensor)"]}`) {
+		t.Errorf("its devices' kinds: %s", d)
+	}
 	// the same as the semantic world's discovered event takes it (HOME-MODEL.md step 6): rooms by the person's names,
 	// each with its thermometer's readings; the light switched on and off, in its room
 	var w struct {

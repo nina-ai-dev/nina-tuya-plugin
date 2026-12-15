@@ -8,6 +8,7 @@ package plugin
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -84,10 +85,44 @@ func (p *Plugin) homeDevices() ([]byte, error) {
 			dev("thermometer", t, "temperature", entityOf("sensor", t.ID, "temperature"), "humidity", hum)
 		}
 	}
-	b = append(b, `],"summary":`...)
+	b = p.kinds(append(b, `],"kinds":`...))
+	b = append(b, `,"summary":`...)
 	b = tuya.Quote(b, strconv.Itoa(len(p.things))+" devices, "+strconv.Itoa(rooms)+" with a room")
 	b = p.worldHome(append(b, `,"home":`...))
 	return append(b, '}'), nil
+}
+
+// kinds: each of its devices by its own label, its category (its port's known_as says the kind each label names),
+// under every name tuya_control takes it by: its ID, Tuya's name, the person's (nina-live declares each: a deed that
+// depends on the kind is then that kind's, and one on a device of a category its port names no kind of is declined).
+func (p *Plugin) kinds(b []byte) []byte {
+	b = append(b, '[')
+	for i, t := range p.things {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = tuya.Quote(append(b, `{"label":`...), t.Category)
+		b = append(b, `,"names":[`...)
+		names := []string{t.ID, t.Name}
+		for _, s := range p.sensors {
+			if s.ID == t.ID && s.Name != "" {
+				names = append(names, s.Name)
+			}
+		}
+		var seen []string
+		for _, n := range append(names, p.label(t)) {
+			if n == "" || slices.Contains(seen, n) {
+				continue
+			}
+			if len(seen) > 0 {
+				b = append(b, ',')
+			}
+			seen = append(seen, n)
+			b = tuya.Quote(b, n)
+		}
+		b = append(b, `]}`...)
+	}
+	return append(b, ']')
 }
 
 // worldHome: its devices as the semantic world's discovered event takes them (nina-narratives

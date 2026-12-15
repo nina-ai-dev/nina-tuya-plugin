@@ -1,0 +1,54 @@
+% nina-tuya-plugin in her ontology's terms (nina-live skills/nina/plugin-writing 4d): its port, checked by the
+% compiler against her classes; port.rows is generated from it by `metisc --rows` with METIS_HOME at nina-narratives
+% (her ontology/port/terms.llp). It replaces ontology.yaml.
+catalog tuya_port 1.
+include "ontology/port/terms.llp".
+
+% its two kinds of device it acts on, each with one class of hers, as ontology/port/ha.llp's: a light is lighting, a
+% switch or a socket a function of the home, whichever it drives
+type tuya_light < individual open.
+is_a(X, lighting) :- X : tuya_light.
+type tuya_switch < individual open.
+is_a(X, function) :- X : tuya_switch.
+
+% each kind as Tuya's own category codes say it (tuya_devices' category; Home Assistant's Tuya tables, tuya/devices.tsv):
+% a category that is plainly one kind. Any other (an air conditioner, a fan with a light, a camera, a humidifier with a
+% light) is no kind of this port's: a deed on it is declined, never guessed from a nearest one.
+type tuya_label < label {dj dd xdd fwd dc gyd tgq tgkg tyndj kg cz pc tdq dlq}.
+known_as(X, dj) :- X : tuya_light.      % light
+known_as(X, dd) :- X : tuya_light.      % strip lights
+known_as(X, xdd) :- X : tuya_light.     % ceiling light
+known_as(X, fwd) :- X : tuya_light.     % ambiance light
+known_as(X, dc) :- X : tuya_light.      % string lights
+known_as(X, gyd) :- X : tuya_light.     % motion sensor light
+known_as(X, tgq) :- X : tuya_light.     % dimmer
+known_as(X, tgkg) :- X : tuya_light.    % dimmer switch
+known_as(X, tyndj) :- X : tuya_light.   % solar light
+known_as(X, kg) :- X : tuya_switch.     % switch
+known_as(X, cz) :- X : tuya_switch.     % socket
+known_as(X, pc) :- X : tuya_switch.     % power strip
+known_as(X, tdq) :- X : tuya_switch.    % circuit breaker
+known_as(X, dlq) :- X : tuya_switch.    % circuit breaker
+
+% tuya_control: a verb a value of its action, each the deed of the called device's kind
+type tuya_verb < offered {on off brightness}.
+does(on, begin, X) :- X : tuya_light.     does(off, end, X) :- X : tuya_light.
+does(on, begin, X) :- X : tuya_switch.    does(off, end, X) :- X : tuya_switch.
+does(brightness, set, X) :- X : tuya_light.
+type tuya_cmd < command {tuya_control}.
+runs(on, tuya_control). runs(off, tuya_control). runs(brightness, tuya_control).
+type tuya_slot < slot {action}.
+type tuya_setting < setting {on off brightness}.
+by(on, action, on). by(off, action, off). by(brightness, action, brightness).
+
+% its reads (tuya_sensors: tuya_devices' older name)
+type tuya_own < own {tuya_devices tuya_sensors}.
+
+% the person's words for what it has
+type tuya_notion < notion {light switch thermometer}.
+stands_for(light, broad, device). stands_for(switch, broad, device). stands_for(thermometer, broad, device).
+
+% its thermometers' readings: her qualities here (its battery is its own: no row)
+type tuya_gauge < sensor {temperature humidity}.
+reads_as(temperature, temperature, here).
+reads_as(humidity, humidity, here).
