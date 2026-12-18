@@ -29,6 +29,9 @@ func ordered(h map[string]string) []string {
 // scanned is true. Its requests are opened and checked with the tuya package's own crypto (tested against Tuya's SDK).
 // Unplugged (if given): the light switched off at the wall, as Tuya's cloud tells it: listed offline, its details
 // still its last state, online included, and its commands refused with 2001.
+// cloudLags: the cloud takes a command and reports its effect later (a read at once still gives the state before it)
+var cloudLags atomic.Bool
+
 func smartLife(scanned *atomic.Bool, unplugged ...*atomic.Bool) *httptest.Server {
 	off := func() bool { return len(unplugged) > 0 && unplugged[0].Load() }
 	var mu sync.Mutex
@@ -108,7 +111,9 @@ func smartLife(scanned *atomic.Bool, unplugged ...*atomic.Bool) *httptest.Server
 			}
 			mu.Lock()
 			for _, x := range c.Commands {
-				light[x.Code] = fmt.Sprint(x.Value)
+				if !cloudLags.Load() { // lagging: the command taken, its effect not reported yet (as Tuya's cloud, seconds later)
+					light[x.Code] = fmt.Sprint(x.Value)
+				}
 			}
 			mu.Unlock()
 			answer(`true`)
@@ -285,6 +290,37 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"on","entity":"light.tuya_nothing"}`)); got != `{"ok":false}` {
 		t.Errorf("CONTROL: a light not its own: %s", got)
 	}
+	// its brightness is a level of hers (2026-12-18: "dim the bedroom light to 40 percent" was refused, cannot set: the
+	// light was declared on and off only): declared as Home Assistant's plugin declares a light's, set by her world's
+	// order (act set, what brightness), the state kept as the cloud took it (no read in between), and told to her world
+	// as brightness_pct while it is on
+	if home := string(p.worldHome(nil)); !strings.Contains(home, `"can":["power","level"],"levels":{"brightness":{"from":"brightness_pct","min":0,"max":100}}`) {
+		t.Errorf("a light that dims, its level: %s", home)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"act":"turn_on","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
+		t.Errorf("on: %s", got)
+	}
+	cloudLags.Store(true) // read at once, the cloud still says what was before the command
+	if got, _ := p.Tool("nina_home_do", []byte(`{"act":"set","what":"brightness","value":"40","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
+		t.Errorf("her world's level set: %s", got)
+	}
+	cloudLags.Store(false)
+	var lt tuya.Thing
+	for _, x := range p.things {
+		if x.ID == "bfae7cdac7f189f072g2jp" {
+			lt = x
+		}
+	}
+	if lt.Status["bright_value_v2"] != "406" || lt.Status["switch_led"] != "true" {
+		t.Errorf("the state kept after its commands: %v", lt.Status)
+	}
+	if hs := p.homeStates(lt); len(hs) == 0 || hs[0].state != "on" || hs[0].pct != "40" {
+		t.Errorf("its state for her world: %+v", hs)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"act":"set","what":"volume","value":"40","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":false}` {
+		t.Errorf("CONTROL: a level it has not: %s", got)
+	}
+	p.Tool("nina_home_do", []byte(`{"act":"turn_off","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)) // off again, as the rest expects it
 	_, st, raw2 := told(h)
 	for _, want := range []string{`home_event {"event":{"kind":"ha_state","ha":{"entity_id":"light.tuya_bfae7cdac7f189f072g2jp","state":"off","attributes":{}}}}`,
 		`"entity_id":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","state":"21.4","attributes":{"unit_of_measurement":"°C","device_class":"temperature"}`,

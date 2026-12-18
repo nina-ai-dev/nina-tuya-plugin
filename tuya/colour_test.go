@@ -68,3 +68,47 @@ func TestALightsColourAndWhiteByItsOwnDataPoints(t *testing.T) {
 		t.Error("CONTROL: a brightness for a light without one")
 	}
 }
+
+// A light in colour, made white again and then brighter (the bedroom light, 2026-12-18): the white's colour temperature
+// taken into its state (Took, as the client's Sent gives it), the brightness goes to its white, not back to its colour;
+// and its brightness is read as it shows, in colour the colour's own value. CONTROL: without the state following the
+// command, the brightness went to the colour (the light back in its colour), and the reading was its white's.
+func TestAWhiteAfterAColourThenItsBrightness(t *testing.T) {
+	light := func() Thing {
+		st := map[string]string{"switch_led": "true", "work_mode": "colour", "bright_value": "350", "temp_value": "0",
+			"colour_data_v2": `{"h":240,"s":1000,"v":350}`}
+		sp := map[string]Spec{"bright_value": {Type: "Integer", Min: 0, Max: 1000}, "temp_value": {Type: "Integer", Min: 0, Max: 1000},
+			"colour_data_v2": {Type: "Json", HSV: [3]int{360, 1000, 1000}}, "work_mode": {Type: "Enum"}}
+		l := Thing{Name: "invented light", Category: "xdd", Online: true, Status: st, Specs: sp}
+		l.Entities = entities("xdd", func(c string) bool { _, a := st[c]; _, b := sp[c]; return a || b })
+		return l
+	}
+	l := light()
+	e := l.Entities[0]
+	l.Status["colour_data_v2"] = `{"h":240,"s":1000,"v":900}`
+	if b, ok := l.Brightness(e); !ok || b != 90 {
+		t.Errorf("in colour, its brightness is the colour's: %d %v", b, ok)
+	}
+	l = light()
+	white, err := l.kelvinCommand(e, 4000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Took(white)
+	if l.Status["work_mode"] != "white" {
+		t.Fatalf("the mode taken: %v", l.Status)
+	}
+	bright, _ := l.brightnessCommand(e, 90)
+	if got := strings.Join(bright, " "); got != "switch_led true bright_value 900" {
+		t.Errorf("after the white, its brightness: %s", got)
+	}
+	l.Took(bright)
+	if b, _ := l.Brightness(e); b != 90 {
+		t.Errorf("read back: %d", b)
+	}
+	// CONTROL: the state not following the white command, as before
+	stale := light()
+	if got, _ := stale.brightnessCommand(e, 90); !strings.Contains(strings.Join(got, " "), "colour_data_v2") {
+		t.Errorf("CONTROL: with the mode still colour, the brightness is the colour's: %v", got)
+	}
+}

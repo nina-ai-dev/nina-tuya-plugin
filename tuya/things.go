@@ -255,6 +255,12 @@ func (t Thing) IsOn(e Entity) bool {
 
 // Brightness is a light's brightness in percent of its range (false: none).
 func (t Thing) Brightness(e Entity) (int, bool) {
+	if e.Colour != "" && (e.Bright == "" || t.Status[e.Mode] == modeColour) { // in colour: the colour's own value, as it
+		// is set (brightnessCommand); its white's brightness is not what shows (the bedroom light read "35 %" in colour)
+		if _, _, v, ok := t.colourNow(e); ok {
+			return int(math.Round(v)), true
+		}
+	}
 	if e.Bright == "" {
 		return 0, false
 	}
@@ -424,7 +430,24 @@ func (c *Client) Command(id string, codeValues ...string) error {
 		b = append(append(append(b, `,"value":`...), codeValues[i+1]...), '}')
 	}
 	_, _, err := c.requestBody("POST", "/v1.1/m/thing/"+Escape(id)+"/commands", nil, append(b, "]}"...))
+	if err == nil && c.Sent != nil {
+		c.Sent(id, codeValues)
+	}
 	return err
+}
+
+// Took: a command's values into a thing's state (a string value unquoted: its status holds it as the cloud reads it).
+func (t *Thing) Took(codeValues []string) {
+	if t.Status == nil {
+		t.Status = map[string]string{}
+	}
+	for i := 0; i+1 < len(codeValues); i += 2 {
+		v := codeValues[i+1]
+		if u, err := strconv.Unquote(v); err == nil {
+			v = u
+		}
+		t.Status[codeValues[i]] = v
+	}
 }
 
 // Switch turns a light or switch on or off.

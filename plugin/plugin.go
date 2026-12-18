@@ -57,6 +57,7 @@ type Plugin struct {
 	devices          []tuya.Device   // the account's, as last listed (nil: not yet)
 	listed           time.Time       // when
 	things           []tuya.Thing    // every device of the account now: its entities and state (tuya/things.go)
+	took             []string        // control's command as the cloud took it (its data points and values): the state kept
 	sent             map[string]sent // her world: each entity's state as last given (home.go)
 	link, toldLink   health          // its link to Tuya's cloud as its calls say, and as Nina was last told (health.go)
 	misses           int             // calls in a row that Tuya's cloud did not answer
@@ -104,6 +105,7 @@ func (p *Plugin) client(t tuya.Token) *tuya.Client {
 			p.H.Log("its renewed sign-in not kept: " + err.Error())
 		}
 	}
+	c.Sent = func(id string, cv []string) { p.took = append(p.took, cv...) } // what the cloud took: control keeps it
 	return c
 }
 
@@ -439,6 +441,7 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 		return "", errors.New(p.label(t) + " is offline: Tuya's cloud does not reach it (its power or its Wi-Fi)")
 	}
 	var err error
+	p.took = nil
 	switch strings.ToLower(action) {
 	case "on":
 		err = p.cli.Switch(t, *e, true)
@@ -476,18 +479,18 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 		return "", err
 	}
 	// what it is now. Tuya's cloud reports a command's effect seconds later (2026-12-05: read at once, the light turned
-	// off still said on): a switch is taken as commanded, and the device read again in a few seconds
+	// off still said on): every command is taken as the cloud took it, over what it reads (2026-12-18: a white's colour
+	// temperature, read at once, still said colour, and the next brightness went back to the colour), and the device
+	// read again in a few seconds
 	if ts, err := p.cli.Things([]string{t.ID}); err == nil && len(ts) == 1 {
 		t = ts[0]
 	}
-	if a := strings.ToLower(action); a == "on" || a == "off" {
-		st := map[string]string{}
-		for k, v := range t.Status {
-			st[k] = v
-		}
-		st[e.Code] = strconv.FormatBool(a == "on")
-		t.Status = st
+	st := map[string]string{}
+	for k, v := range t.Status {
+		st[k] = v
 	}
+	t.Status = st
+	t.Took(p.took)
 	for i := range p.things {
 		if p.things[i].ID == t.ID {
 			p.things[i] = t

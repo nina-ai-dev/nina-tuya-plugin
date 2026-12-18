@@ -133,6 +133,10 @@ func Login(h Host, base, qrcode, userCode string) (*Token, error) {
 type Client struct {
 	H     Host
 	Saved func(Token) // a renewed token, to keep
+	// Sent: a command the cloud took (its data points and values, as sent): the state kept follows it, so the next
+	// command reads the light's mode as it is now, not as last read (2026-12-18: a white's colour temperature, then a
+	// brightness, went to the colour's value: the mode kept was still colour, and the light went back to its colour)
+	Sent func(id string, codeValues []string)
 
 	tok   Token
 	specs map[string]map[string]Spec // device → data point → its type and range (things.go)

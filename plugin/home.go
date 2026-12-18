@@ -128,7 +128,7 @@ func (p *Plugin) kinds(b []byte) []byte {
 // worldHome: its devices as the semantic world's discovered event takes them (nina-narratives
 // methodology/HOME-MODEL.md step 6; its source is hers to give). It has no rooms of its own: a room is the person's
 // name for it (its uid that name in lower case), with the readings of the thermometer in it; a light in it is a
-// device switched on and off. A device the person gave no room is not her home's (as for her map).
+// device switched on and off, its brightness a level when it dims. A device the person gave no room is not her home's (as for her map).
 func (p *Plugin) worldHome(b []byte) []byte {
 	type room struct{ name, temp, hum string }
 	var order []string
@@ -161,7 +161,12 @@ func (p *Plugin) worldHome(b []byte) []byte {
 			b = tuya.Quote(append(b, `,"name":`...), t.Name)
 			b = tuya.Quote(append(b, `,"room":`...), strings.ToLower(r.name))
 			b = tuya.Quote(append(b, `,"kind":"light","entity":`...), entityOf("light", t.ID, ""))
-			b = append(b, `,"can":["power"],"read":{"power":{"off":"off","*":"on"}}}`...)
+			if e.Dims() { // its brightness a level of hers (Home Assistant's light vocabulary: brightness_pct, as its plugin's)
+				b = append(b, `,"can":["power","level"],"levels":{"brightness":{"from":"brightness_pct","min":0,"max":100}}`...)
+			} else {
+				b = append(b, `,"can":["power"]`...)
+			}
+			b = append(b, `,"read":{"power":{"off":"off","*":"on"}}}`...)
 		}
 		if classed(t, "temperature") != nil && r.temp == "" {
 			r.temp = entityOf("sensor", t.ID, "temperature")
@@ -193,10 +198,12 @@ func (p *Plugin) worldHome(b []byte) []byte {
 func (p *Plugin) homeDo(args []byte) string {
 	arg := func(k string) string { return strings.TrimSpace(tuya.Str(p.H, args, k)) }
 	entity, op := arg("entity"), arg("op")
+	value := arg("value")
 	if a := arg("act"); a == "turn_on" || a == "turn_off" { // an order of the world's (her subject packages)
 		op = strings.TrimPrefix(a, "turn_")
+	} else if a == "set" && arg("what") == "brightness" { // a level of hers set (its value in percent)
+		op = "brightness"
 	}
-	value := arg("value")
 	if op == opHS { // [hue, saturation]: her device layer's colour (Home Assistant's light vocabulary)
 		value = arg("value.0") + "," + arg("value.1")
 	}
@@ -220,7 +227,7 @@ const opHS = "hs"
 var lightOps = []string{"on", "off", "brightness", "kelvin", opHS}
 
 // homeState: what her world reads of a device (entity → state), its unit.
-type homeState struct{ entity, state, unit, class string }
+type homeState struct{ entity, state, unit, class, pct string } // pct: a light's brightness_pct, on
 
 func (p *Plugin) homeStates(t tuya.Thing) []homeState {
 	var out []homeState
@@ -234,7 +241,11 @@ func (p *Plugin) homeStates(t tuya.Thing) []homeState {
 		} else if t.IsOn(*e) {
 			s = "on"
 		}
-		out = append(out, homeState{entityOf("light", t.ID, ""), s, "", ""})
+		pct := ""
+		if b, ok := t.Brightness(*e); ok && s == "on" {
+			pct = strconv.Itoa(b)
+		}
+		out = append(out, homeState{entityOf("light", t.ID, ""), s, "", "", pct})
 	}
 	for _, class := range []string{"temperature", "humidity"} {
 		e := classed(t, class)
@@ -249,7 +260,7 @@ func (p *Plugin) homeStates(t tuya.Thing) []homeState {
 		if class == "humidity" {
 			unit = "%"
 		}
-		out = append(out, homeState{entityOf("sensor", t.ID, class), s, unit, class})
+		out = append(out, homeState{entityOf("sensor", t.ID, class), s, unit, class, ""})
 	}
 	return out
 }
@@ -263,7 +274,7 @@ func (p *Plugin) toHome() {
 	}
 	for _, t := range p.things {
 		for _, s := range p.homeStates(t) {
-			if was, ok := p.sent[s.entity]; ok && was.state == s.state && now.Sub(was.at) < 30*time.Minute {
+			if was, ok := p.sent[s.entity]; ok && was.state == s.state+s.pct && now.Sub(was.at) < 30*time.Minute {
 				continue
 			}
 			b := tuya.Quote(append(make([]byte, 0, 256), `{"event":{"kind":"ha_state","ha":{"entity_id":`...), s.entity)
@@ -273,6 +284,9 @@ func (p *Plugin) toHome() {
 				b = tuya.Quote(append(b, `"unit_of_measurement":`...), s.unit)
 				b = tuya.Quote(append(b, `,"device_class":`...), s.class)
 			}
+			if s.pct != "" { // a light's (it has no unit): its brightness, as Home Assistant's lights give it
+				b = append(append(b, `"brightness_pct":`...), s.pct...)
+			}
 			b = append(b, `}}}}`...) // its attributes, the state, the event, the arg
 			if err := p.H.Tell("home_event", b); err != nil {
 				if e := err.Error(); !strings.Contains(e, "not her home") && !strings.Contains(e, "not a plugin's action") { // not one of her home's providers here: nothing to do
@@ -280,7 +294,7 @@ func (p *Plugin) toHome() {
 				}
 				continue
 			}
-			p.sent[s.entity] = sent{s.state, now}
+			p.sent[s.entity] = sent{s.state + s.pct, now}
 		}
 	}
 }
