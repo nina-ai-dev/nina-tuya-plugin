@@ -418,7 +418,8 @@ func actuator(t tuya.Thing) *tuya.Entity {
 	return nil
 }
 
-// control turns a device on or off, or sets its brightness (percent): its state after, in words.
+// control turns a device on or off, or sets its brightness (percent), its white (kelvin) or its colour (hue, saturation):
+// its state after, in words.
 func (p *Plugin) control(device, action, value string) (string, error) {
 	if p.cli == nil {
 		return "", errors.New("not signed in to Smart Life in her settings yet")
@@ -449,8 +450,22 @@ func (p *Plugin) control(device, action, value string) (string, error) {
 			return "", errors.New("its brightness in percent (0-100)")
 		}
 		err = p.cli.SetBrightness(t, *e, pct)
+	case "kelvin":
+		k, kerr := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(value), "K"))
+		if kerr != nil {
+			return "", errors.New("its colour temperature in kelvin (2000-6500)")
+		}
+		err = p.cli.SetKelvin(t, *e, k)
+	case "hs", "colour":
+		h, sat, ok := strings.Cut(strings.ReplaceAll(strings.TrimSpace(value), " ", ","), ",")
+		hf, herr := strconv.ParseFloat(strings.TrimSpace(h), 64)
+		sf, serr := strconv.ParseFloat(strings.Trim(strings.TrimSpace(sat), "%,"), 64)
+		if !ok || herr != nil || serr != nil {
+			return "", errors.New("its colour: a hue in degrees and a saturation in percent (30,100)")
+		}
+		err = p.cli.SetColour(t, *e, hf, sf)
 	default:
-		return "", errors.New("on, off or brightness")
+		return "", errors.New("on, off, brightness, kelvin or colour")
 	}
 	p.outcome(err)
 	if te := (*tuya.Error)(nil); errors.As(err, &te) && te.Code == "2001" {

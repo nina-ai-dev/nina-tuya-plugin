@@ -196,9 +196,13 @@ func (p *Plugin) homeDo(args []byte) string {
 	if a := arg("act"); a == "turn_on" || a == "turn_off" { // an order of the world's (her subject packages)
 		op = strings.TrimPrefix(a, "turn_")
 	}
+	value := arg("value")
+	if op == opHS { // [hue, saturation]: her device layer's colour (Home Assistant's light vocabulary)
+		value = arg("value.0") + "," + arg("value.1")
+	}
 	for _, t := range p.things {
-		if entityOf("light", t.ID, "") == entity && (op == "on" || op == "off") {
-			if _, err := p.control(t.ID, op, ""); err != nil {
+		if entityOf("light", t.ID, "") == entity && slices.Contains(lightOps, op) {
+			if _, err := p.control(t.ID, op, value); err != nil {
 				p.H.Log("her rules' " + op + " to " + t.Name + ": " + err.Error())
 				return `{"ok":false}`
 			}
@@ -207,6 +211,13 @@ func (p *Plugin) homeDo(args []byte) string {
 	}
 	return `{"ok":false}`
 }
+
+// her device layer's light ops (Home Assistant's light vocabulary, as her glow host sends them): on, off, brightness
+// (percent), kelvin (a white's colour temperature), hs ([hue in degrees, saturation in percent]). A light without one
+// answers not ok, and the asker falls back (on, its brightness).
+const opHS = "hs"
+
+var lightOps = []string{"on", "off", "brightness", "kelvin", opHS}
 
 // homeState: what her world reads of a device (entity → state), its unit.
 type homeState struct{ entity, state, unit, class string }

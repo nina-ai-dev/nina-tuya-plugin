@@ -9,6 +9,7 @@ package tuya
 
 import (
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"math"
 	"sort"
@@ -26,6 +27,8 @@ type Entity struct {
 	Name   string   // Home Assistant's key for it ("temperature", "battery_state", "indexed_light"); "" the device itself
 	Bright string   // a light's brightness data point
 	Temp   string   // a light's colour temperature data point
+	Colour string   // a light's colour data point (hue, saturation, value: a JSON document)
+	Mode   string   // a light's work mode data point (white | colour …)
 	Class  string   // a sensor's class (temperature, humidity, battery, gas…)
 	Unit   string   // its unit
 	On     []string // a binary sensor's values that mean on
@@ -37,6 +40,7 @@ type Spec struct {
 	Unit                  string // its unit ("℃" said °C)
 	Scale, Min, Max, Step int
 	Range                 []string
+	HSV                   [3]int // a colour data point's maxima: hue, saturation, value (0: none given)
 }
 
 // Thing is one of the account's devices: its entities and its data points now.
@@ -127,6 +131,9 @@ func entities(category string, has func(string) bool) []Entity {
 		seen[code] = true
 		e := r.e
 		e.Code, e.Bright, e.Temp = code, first(r.bright), first(r.temp)
+		if e.Kind == "light" && e.Name == "" { // the device's own light: its colour by Tuya's standard data points
+			e.Colour, e.Mode = first(colourCodes), first(modeCodes)
+		}
 		out = append(out, e)
 	}
 	return out
@@ -152,6 +159,9 @@ func (c *Client) specsOf(id string) map[string]Spec {
 			vals := []byte(Str(c.H, r, at+"values")) // a JSON document in a string
 			s := Spec{Type: Str(c.H, r, at+"type"), Unit: strings.ReplaceAll(Str(c.H, vals, "unit"), "℃", "°C")}
 			s.Scale, s.Min, s.Max, s.Step = int(Int(c.H, vals, "scale")), int(Int(c.H, vals, "min")), int(Int(c.H, vals, "max")), int(Int(c.H, vals, "step"))
+			for k, part := range []string{"h", "s", "v"} {
+				s.HSV[k] = int(Int(c.H, vals, part+".max"))
+			}
 			for j, m := 0, Count(c.H, vals, "range"); j < m; j++ {
 				s.Range = append(s.Range, Str(c.H, vals, "range."+strconv.Itoa(j)))
 			}
@@ -427,11 +437,28 @@ func (c *Client) Switch(t Thing, e Entity, on bool) error {
 
 // SetBrightness sets a light's brightness in percent (0: off), on its own range.
 func (c *Client) SetBrightness(t Thing, e Entity, pct int) error {
-	if e.Bright == "" {
-		return errors.New(t.Name + " has no brightness")
-	}
-	if pct <= 0 {
+	if pct <= 0 && (e.Bright != "" || e.Colour != "") {
 		return c.Switch(t, e, false)
+	}
+	cmd, err := t.brightnessCommand(e, pct)
+	if err != nil {
+		return err
+	}
+	return c.Command(t.ID, cmd...)
+}
+
+// brightnessCommand: a brightness above 0 (percent) on its own range; in colour, the colour's own value.
+func (t Thing) brightnessCommand(e Entity, pct int) ([]string, error) {
+	if e.Bright == "" && e.Colour == "" {
+		return nil, errors.New(t.Name + " has no brightness")
+	}
+	if e.Colour != "" && (e.Bright == "" || t.Status[e.Mode] == modeColour) { // in colour: the colour's own value
+		h, sat, _, ok := t.colourNow(e)
+		if !ok {
+			h, sat = 0, 0
+		}
+		hm, sm, vm := t.hsvMax(e)
+		return []string{e.Code, "true", e.Colour, strconv.Quote(colourDoc(int(math.Round(h*float64(hm)/360)), pctOf(sat, sm), max(1, pctOf(float64(pct), vm))))}, nil
 	}
 	s := t.Specs[e.Bright]
 	if s.Max <= s.Min {
@@ -441,5 +468,126 @@ func (c *Client) SetBrightness(t Thing, e Entity, pct int) error {
 	if s.Step > 1 {
 		v -= (v - s.Min) % s.Step
 	}
-	return c.Command(t.ID, e.Code, "true", e.Bright, strconv.Itoa(v))
+	return []string{e.Code, "true", e.Bright, strconv.Itoa(v)}, nil
+}
+
+// Tuya's standard data points of a light's colour (its standard instruction set; Home Assistant's light reads the
+// same): its colour, hue 0-360 with saturation and value on its own range (v2: 0-1000; the first: 0-255), and its
+// work mode, white (by its colour temperature) or colour.
+var (
+	colourCodes = []string{"colour_data_v2", "colour_data"}
+	modeCodes   = []string{"work_mode"}
+)
+
+const (
+	modeWhite  = "white"
+	modeColour = "colour"
+	// a colour temperature's range when the light gives none in kelvin (Home Assistant's for Tuya: its temp_value's
+	// range read as 2000 K to 6500 K)
+	warmestK, coolestK = 2000, 6500
+)
+
+// Dims, Tints, Colours: what a light can do beyond on and off, by its own data points.
+func (e Entity) Dims() bool    { return e.Bright != "" || e.Colour != "" }
+func (e Entity) Tints() bool   { return e.Temp != "" }
+func (e Entity) Colours() bool { return e.Colour != "" }
+
+// hsvMax: a colour data point's maxima (its spec's, else Tuya's: v2 1000, the first 255).
+func (t Thing) hsvMax(e Entity) (h, s, v int) {
+	m := t.Specs[e.Colour].HSV
+	h, s, v = m[0], m[1], m[2]
+	def := 1000
+	if e.Colour == "colour_data" {
+		def = 255
+	}
+	if h <= 0 {
+		h = 360
+	}
+	if s <= 0 {
+		s = def
+	}
+	if v <= 0 {
+		v = def
+	}
+	return
+}
+
+// colourNow: the light's colour as it is (hue in degrees, saturation and value in percent; false: none read).
+func (t Thing) colourNow(e Entity) (h, s, v float64, ok bool) {
+	doc := t.Status[e.Colour]
+	if doc == "" {
+		return 0, 0, 0, false
+	}
+	var c struct{ H, S, V *float64 }
+	if json.Unmarshal([]byte(doc), &c) != nil || c.H == nil || c.S == nil || c.V == nil {
+		return 0, 0, 0, false
+	}
+	hm, sm, vm := t.hsvMax(e)
+	return *c.H * 360 / float64(hm), *c.S * 100 / float64(sm), *c.V * 100 / float64(vm), true
+}
+
+func colourDoc(h, s, v int) string {
+	return `{"h":` + strconv.Itoa(h) + `,"s":` + strconv.Itoa(s) + `,"v":` + strconv.Itoa(v) + `}`
+}
+
+func pctOf(pct float64, max int) int {
+	return int(math.Round(math.Max(0, math.Min(pct, 100)) * float64(max) / 100))
+}
+
+// SetColour sets a light's colour: hue in degrees, saturation in percent, at its brightness now (in colour, or its
+// white's), or full; on, in colour mode.
+func (c *Client) SetColour(t Thing, e Entity, hue, sat float64) error {
+	cmd, err := t.colourCommand(e, hue, sat)
+	if err != nil {
+		return err
+	}
+	return c.Command(t.ID, cmd...)
+}
+
+func (t Thing) colourCommand(e Entity, hue, sat float64) ([]string, error) {
+	if e.Colour == "" {
+		return nil, errors.New(t.Name + " has no colour")
+	}
+	hm, sm, vm := t.hsvMax(e)
+	v := 100.0
+	if t.Status[e.Mode] == modeColour {
+		if _, _, cv, ok := t.colourNow(e); ok && cv > 0 {
+			v = cv
+		}
+	} else if b, ok := t.Brightness(e); ok && b > 0 {
+		v = float64(b)
+	}
+	h := int(math.Round(math.Mod(math.Mod(hue, 360)+360, 360) * float64(hm) / 360))
+	args := []string{e.Code, "true"}
+	if e.Mode != "" {
+		args = append(args, e.Mode, strconv.Quote(modeColour))
+	}
+	return append(args, e.Colour, strconv.Quote(colourDoc(h, pctOf(sat, sm), max(1, pctOf(v, vm))))), nil
+}
+
+// SetKelvin sets a light's white by its colour temperature (kelvin, on its range read as 2000 K to 6500 K); on, in
+// white mode.
+func (c *Client) SetKelvin(t Thing, e Entity, k int) error {
+	cmd, err := t.kelvinCommand(e, k)
+	if err != nil {
+		return err
+	}
+	return c.Command(t.ID, cmd...)
+}
+
+func (t Thing) kelvinCommand(e Entity, k int) ([]string, error) {
+	if e.Temp == "" {
+		return nil, errors.New(t.Name + " has no colour temperature")
+	}
+	s := t.Specs[e.Temp]
+	if s.Max <= s.Min {
+		s.Min, s.Max = 0, 1000
+	}
+	f := math.Max(0, math.Min(1, float64(k-warmestK)/float64(coolestK-warmestK)))
+	v := s.Min + int(math.Round(f*float64(s.Max-s.Min)))
+	args := []string{e.Code, "true"}
+	if e.Mode != "" {
+		args = append(args, e.Mode, strconv.Quote(modeWhite))
+	}
+	return append(args, e.Temp, strconv.Itoa(v)), nil
 }

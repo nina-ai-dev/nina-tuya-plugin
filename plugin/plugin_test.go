@@ -274,6 +274,14 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 	if got, _ := p.Tool("nina_home_do", []byte(`{"act":"turn_off","entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
 		t.Errorf("an order of the world's: %s", got)
 	}
+	// her device layer's light ops (her glow host's): a brightness it has; a colour it has not, not ok (the asker
+	// falls back to on and brightness)
+	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"brightness","value":35,"entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":true}` {
+		t.Errorf("her glow's brightness: %s", got)
+	}
+	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"hs","value":[30,100],"entity":"light.tuya_bfae7cdac7f189f072g2jp"}`)); got != `{"ok":false}` {
+		t.Errorf("CONTROL: a colour for a light without one: %s", got)
+	}
 	if got, _ := p.Tool("nina_home_do", []byte(`{"kind":"light","role":"l1","op":"on","entity":"light.tuya_nothing"}`)); got != `{"ok":false}` {
 		t.Errorf("CONTROL: a light not its own: %s", got)
 	}
