@@ -279,7 +279,10 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 	}
 	_, st, raw2 := told(h)
 	for _, want := range []string{`home_event {"event":{"kind":"ha_state","ha":{"entity_id":"light.tuya_bfae7cdac7f189f072g2jp","state":"off","attributes":{}}}}`,
-		`"entity_id":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","state":"21.4","attributes":{"unit_of_measurement":"°C","device_class":"temperature"}`} {
+		`"entity_id":"sensor.tuya_bfa75f76ed436d0166bjen_temperature","state":"21.4","attributes":{"unit_of_measurement":"°C","device_class":"temperature"}`,
+		// a room given (or moved: the T&H sensor from the kitchen to the living room) is her map's now: her home
+		// asked to discover it again, not left to her next start
+		"home_rediscover {}"} {
 		if !strings.Contains(raw2, want) {
 			t.Errorf("her world lacks %s:\n%s", want, raw2)
 		}
@@ -288,8 +291,8 @@ func TestHerCardSignsInAndAddsASensor(t *testing.T) {
 		t.Errorf("her rooms on its card: %v", st["rooms"])
 	}
 	p.Tick(p.H.Now().Add(6 * time.Minute)) // read again, nothing changed: nothing given again
-	if _, _, raw := told(h); strings.Contains(raw, "home_event") {
-		t.Errorf("CONTROL: an unchanged state given again:\n%s", raw)
+	if _, _, raw := told(h); strings.Contains(raw, "home_event") || strings.Contains(raw, "home_rediscover") {
+		t.Errorf("CONTROL: an unchanged state given again, or a rediscovery asked with no room changed:\n%s", raw)
 	}
 	// loaded again (Nina restarted): its settings read back
 	q := &Plugin{H: h, LoginURL: srv.URL}

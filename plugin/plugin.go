@@ -621,12 +621,13 @@ func (p *Plugin) UI(method, path string, body []byte) (int, []byte) {
 			return fail(500, err.Error())
 		}
 		p.err, p.nextRead = "", p.H.Now()
+		p.roomsChanged()
 	case "/ui/control":
 		if _, err := p.control(arg("id"), arg("action"), arg("value")); err != nil {
 			return fail(502, err.Error())
 		}
 		p.err = ""
-	case "/ui/room": // the room the person gives a device (its name for her): it joins her home's map at her next start
+	case "/ui/room": // the room the person gives a device (its name for her): her home's map follows now (roomsChanged)
 		id, room := arg("id"), arg("room")
 		t, found := p.thing(id)
 		if !found {
@@ -643,6 +644,7 @@ func (p *Plugin) UI(method, path string, body []byte) (int, []byte) {
 		p.err = ""
 		p.observe("tuya_"+id, p.line(t))
 		p.refresh()
+		p.roomsChanged()
 	case "/ui/sensors/remove":
 		id := arg("id")
 		p.sensors = slices.DeleteFunc(p.sensors, func(x Sensor) bool { return x.ID == id })
@@ -652,6 +654,7 @@ func (p *Plugin) UI(method, path string, body []byte) (int, []byte) {
 		delete(p.readings, id)
 		p.observe("tuya_"+id, "")
 		p.event()
+		p.roomsChanged()
 	default:
 		return 404, []byte("no " + path)
 	}

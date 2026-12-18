@@ -274,6 +274,18 @@ func (p *Plugin) toHome() {
 	}
 }
 
+// rooms changed: a device given a room, moved, added or taken away on its card. Her home's map comes from its
+// providers' discoveries, so it asks her for one again now (home_rediscover, as Home Assistant's plugin asks after a
+// reconnect), not at her next start (the user, 2026-12-18: the T&H sensor moved from the kitchen to the living room;
+// her map kept it in the kitchen). Not one of her home's providers here: nothing to ask.
+func (p *Plugin) roomsChanged() {
+	if err := p.H.Tell("home_rediscover", []byte("{}")); err != nil {
+		if e := err.Error(); !strings.Contains(e, "not her home") && !strings.Contains(e, "not a plugin's action") {
+			p.H.Log("her home: " + e)
+		}
+	}
+}
+
 type sent struct {
 	state string
 	at    time.Time
