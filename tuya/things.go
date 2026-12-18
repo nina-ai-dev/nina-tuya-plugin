@@ -11,6 +11,7 @@ import (
 	_ "embed"
 	"errors"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -188,10 +189,36 @@ func (c *Client) Things(ids []string) ([]Thing, error) {
 				_, sp := t.Specs[code]
 				return st || sp
 			})
+			t.Entities = append(t.Entities, gauges(t)...)
 			out = append(out, t)
 		}
 	}
 	return out, nil
+}
+
+// celsius: a data point's unit that makes it a thermometer (specsOf writes Tuya's ℃ so)
+const celsius = "°C"
+
+// gauges: a device's thermometers by its own specifications, whatever its category: a data point it reports whose unit
+// is °C and that no entity of Home Assistant's table already reads (a gas sensor's thermometer, the user, 2026-12-18:
+// "it also has the thermometer, which we don't see"; the table gives a gas sensor only its gas and battery).
+func gauges(t Thing) []Entity {
+	have := map[string]bool{}
+	for _, e := range t.Entities {
+		have[e.Code], have[e.Bright], have[e.Temp] = true, true, true
+	}
+	var codes []string
+	for code, sp := range t.Specs {
+		if _, reported := t.Status[code]; reported && sp.Unit == celsius && !have[code] {
+			codes = append(codes, code)
+		}
+	}
+	sort.Strings(codes) // one order, whatever the map's
+	var out []Entity
+	for _, code := range codes {
+		out = append(out, Entity{Kind: "sensor", Code: code, Name: "temperature", Class: "temperature", Unit: celsius})
+	}
+	return out
 }
 
 // Number is a data point's value scaled by its specifications (tenths of a degree: 214 → 21.4).
