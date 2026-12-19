@@ -25,6 +25,7 @@ module:                         # a WASM module in Nina's own process, on her co
       description: "Nina's own: a rule's command to one of its lights (its entity)"
       input_schema: {type: object, properties: {kind: {type: string}, role: {type: string}, op: {type: string}, entity: {type: string}, act: {type: string}}}
     - name: tuya_devices
+      read: true          # her voice's own read, no task (nina-live app/pluginreads.go)
       description: "The person's Tuya devices now (their Smart Life account): each light, switch and sensor, what it is and its state (on or off and its brightness; temperature, humidity, battery; offline when Tuya's cloud does not reach it). Read only."
       input_schema: {type: object, properties: {}}
     - name: tuya_control
